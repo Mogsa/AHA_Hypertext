@@ -51,6 +51,26 @@ FLASH = "CSS.highlights.has('aha-flash') ? [...CSS.highlights.get('aha-flash')][
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
+# Select the phrase the way a reader would: in running text, not in a table of contents,
+# a heading or a link (window.find alone takes the first match, which on arXiv is the contents).
+# A phrase split across elements falls back to window.find.
+SELECT_IN_PROSE = """p => {
+    const want = p.toLowerCase();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement;
+        if (!el || el.closest('nav, a, header, footer, h1, h2, h3, h4, h5, h6, script, style, [class*="toc" i], [id*="toc" i]')) continue;
+        const at = n.data.toLowerCase().indexOf(want);
+        if (at < 0) continue;
+        el.scrollIntoView({block: 'center'});
+        const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + p.length);
+        const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        return s.toString();
+    }
+    return window.find(p, false, false, true) && getSelection().toString();
+}"""
+
+
 def squash(s):
     return " ".join((s or "").split())
 
@@ -207,7 +227,7 @@ def main():
             # Highlight the phrase the way a reader would: find it on the page and select it.
             page.bring_to_front()
             page.evaluate("getSelection().removeAllRanges()")
-            selected = page.evaluate("p => window.find(p, false, false, true) && getSelection().toString()", phrase)
+            selected = page.evaluate(SELECT_IN_PROSE, phrase)
             shown = selected and until(
                 panel, "!document.querySelector('#words').classList.contains('empty') && document.querySelector('#words').textContent", 6
             )

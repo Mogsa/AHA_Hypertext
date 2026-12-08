@@ -72,6 +72,22 @@ most outside hosts.
 - Never commit `server/.env` or any key.
 - Never special-case a test page or the LeJEPA paper in product code.
 
+## Hooks
+
+`.claude/settings.json` runs these for every agent, local or cloud:
+
+- Before an edit: locked files (SPEC.md, features.json, tools/verify.py, lint
+  configs, hooks, workflows, baselines, existing tests) are refused. A new
+  test file is fine. Morgan starts a test task with `AHA_UNLOCK=1`.
+- Before a shell command: no push to main, no force-push, no `rm -r` outside
+  the checkout, no shell writes to locked files.
+- After an edit: Ruff, Biome or Stylelint on that file; leftovers come back to you.
+- On stop: T0, and T1 if code changed, must pass. It gives up after two
+  blocks in a row; then say in the PR what still fails. `AHA_STOP_GATE=off`
+  turns it off for an interactive session.
+
+`.worktreeinclude` copies `server/.env` into new worktrees.
+
 ## How to work
 
 1. Start from fresh main: `git fetch origin main`, branch from `origin/main`,

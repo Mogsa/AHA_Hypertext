@@ -14,7 +14,13 @@ PAGE = Page.build("https://example.org/p", "Paper", [
 ])
 H = Highlight("SIGReg", "We regularise with ", " so embeddings stay spread.")
 URL = "https://stats.example.edu/normal"
-WEB = {URL: ("Normal distribution", [{"heading": "Definition", "id": "def", "text": "A normal distribution is a bell-shaped probability distribution."}])}
+BLOG = "https://someblog.example.com/post"
+CITED = "https://arxiv.org/abs/1234.5678"
+WEB = {
+    BLOG: ("A blog", [{"heading": "", "id": "", "text": "Bell curves are everywhere, people say."}]),
+    CITED: ("The cited paper", [{"heading": "Abstract", "id": "", "text": "We introduce SIGReg, a sketched isotropic Gaussian regulariser."}]),
+    URL: ("Normal distribution", [{"heading": "Definition", "id": "def", "text": "A normal distribution is a bell-shaped probability distribution."}]),
+}
 
 
 def P(note, quote, doc=0):
@@ -32,9 +38,20 @@ def fakes(monkeypatch):
         state.said.append(prompt)
         return "It is a regulariser."
 
+    state.fits = None  # None: the check passes everything
+    state.searched = []
+
+    def judge(highlight, passage, quotes):
+        return state.fits or ["answers"] * len(quotes)
+
+    monkeypatch.setattr(llm, "judge", judge)
     monkeypatch.setattr(llm, "cite", cite)
     monkeypatch.setattr(llm, "say", say)
-    monkeypatch.setattr(llm, "search_web", lambda system, prompt, max_searches=2: [(PAGE.url, "self"), (URL, "found title"), ("https://dead.example.org/x", "dead")])
+    def search_web(system, prompt, max_searches=2):
+        state.searched.append(prompt)
+        return [(PAGE.url, "self"), (BLOG, "a blog"), (URL, "found title"), ("https://dead.example.org/x", "dead")]
+
+    monkeypatch.setattr(llm, "search_web", search_web)
     monkeypatch.setattr(web, "fetch", lambda url: WEB.get(url, ("", [])))
     return state
 
@@ -84,3 +101,58 @@ def test_pointers_from_blocks_reads_citations():
         SimpleNamespace(type="thinking", thinking=""),
     ]
     assert llm.pointers_from_blocks(blocks) == [llm.Pointer("where it is defined", "Exact words.", 0, 7)]
+
+
+# ---- trust: cited sources first, kinds of source, the "explains" check ------
+
+def test_outside_pages_put_cited_first_then_better_kinds_and_block_nothing(fakes):
+    h = Highlight("SIGReg", "We regularise with ", " so.", cited=[{"url": CITED + "#x", "text": "Balestriero 2025"}, {"url": "", "text": "LeCun. A path towards autonomous machine intelligence. 2022"}])
+    pages = find._outside_pages(PAGE, h)
+    assert [(p.url, cited) for p, cited in pages] == [(CITED, True), (URL, False), (BLOG, False)]
+    assert "LeCun. A path towards" in fakes.searched[0]  # works cited without a link steer the search
+
+
+def test_cards_say_what_kind_of_source_they_are(fakes):
+    h = Highlight("SIGReg", cited=[{"url": CITED, "text": ""}])
+    fakes.outside = [P("a blog", "Bell curves are everywhere, people say.", 2), P("the paper", "We introduce SIGReg, a sketched isotropic Gaussian regulariser.", 0)]
+    cards = find.elsewhere(PAGE, h)
+    assert [(c.source_kind, c.cited) for c in cards] == [("paper", True), ("web page", False)]
+
+
+def test_a_quote_that_does_not_explain_is_dropped_and_a_half_answer_goes_last(fakes):
+    fakes.outside = [P("blog", "Bell curves are everywhere, people say.", 1), P("def", "A normal distribution is a bell-shaped probability distribution.", 0)]
+    fakes.fits = ["partial", "answers"]
+    cards = find.elsewhere(PAGE, H)  # order before the check: university page, then blog
+    assert [(c.fit, c.source_kind) for c in cards] == [("answers", "web page"), ("partial", "university page")]
+    fakes.fits = ["no", "answers"]
+    assert [c.source_kind for c in find.elsewhere(PAGE, H)] == ["web page"]
+
+
+def test_when_the_check_drops_everything_the_labelled_fallback_is_used(fakes):
+    fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
+    fakes.fits = ["no"]
+    assert [c.group for c in find.find(PAGE, H)] == ["own"]
+
+
+def test_the_check_reads_plain_lines_and_keeps_a_card_when_unsure():
+    assert llm.parse_fits("1: answers\n2: NO.\n3 : partial\nnonsense", 4) == ["answers", "no", "partial", "answers"]
+    assert llm.parse_fits("", 2) == ["answers", "answers"]
+    assert llm.parse_fits("7: no", 2) == ["answers", "answers"]
+
+
+def test_a_broken_check_removes_nothing(monkeypatch):
+    def boom():
+        raise RuntimeError("no key")
+
+    monkeypatch.setattr(llm, "client", boom)
+    assert llm.judge("x", "y", ["a", "b"]) == ["answers", "answers"]
+
+
+def test_kinds_of_source():
+    assert web.kind("https://arxiv.org/abs/1")[0] == "paper"
+    assert web.kind("https://en.wikipedia.org/wiki/X")[0] == "encyclopedia"
+    assert web.kind("https://math.stackexchange.com/q/1") == ("question and answer site", 2)
+    assert web.kind("https://cs.brown.edu/notes")[0] == "university page"
+    assert web.kind("https://www.cam.ac.uk/x")[0] == "university page"
+    assert web.kind("https://randomblog.io/x") == ("web page", 3)
+    assert web.kind("https://notarxiv.org/x")[0] == "web page"

@@ -1,13 +1,15 @@
 """The only place that talks to Claude.
 
-Three calls: `cite` (answers by pointing at exact quotes in documents you pass,
+Four calls: `cite` (answers by pointing at exact quotes in documents you pass,
 using the API's citations feature), `search_web` (the model searches the web and
-we keep the pages it found) and `say` (plain short text).
+we keep the pages it found), `say` (plain short text) and `judge` (a second,
+small model checks whether each quote really explains the highlight).
 """
 
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 
 import anthropic
@@ -16,6 +18,8 @@ import anthropic
 # Override with AHA_MODEL / AHA_EFFORT.
 MODEL = os.environ.get("AHA_MODEL", "claude-sonnet-5-5")
 EFFORT = os.environ.get("AHA_EFFORT", "low")
+# The checker is a different, small model, so the finder does not mark its own work.
+JUDGE_MODEL = os.environ.get("AHA_JUDGE_MODEL", "claude-haiku-5-5")  # set to "off" to skip the check
 # If the model declines a request, let the API retry on its default fallback.
 _BETAS = ["server-side-fallback-2026-07-01"]
 
@@ -125,3 +129,48 @@ def say(system: str, prompt: str, max_tokens: int = 400) -> str:
     if response.stop_reason == "refusal":
         return ""
     return "".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
+
+
+FITS = ("answers", "partial", "no")
+
+
+def judge(highlight: str, passage: str, quotes: list[str]) -> list[str]:
+    """For each quote: does it explain the highlighted words? "answers", "partial" or "no".
+
+    Any failure (no reply, odd reply, API error) counts as "answers": the check
+    may remove a card, so when the check itself breaks, nothing is removed.
+    """
+    kept = ["answers"] * len(quotes)
+    if not quotes or JUDGE_MODEL == "off":
+        return kept
+    listing = "\n".join(f"{i}. {q}" for i, q in enumerate(quotes, start=1))
+    try:
+        response = client().messages.create(
+            model=JUDGE_MODEL,
+            max_tokens=200,
+            system=(
+                "A reader is stuck on some highlighted words. For each numbered quote, decide whether reading it "
+                "would tell the reader what the highlighted words mean as used in the passage.\n"
+                "answers: it defines or explains them.\npartial: it is about them but does not explain them.\n"
+                "no: it is about something else, or only mentions them.\n"
+                "Reply with one line per quote, like '1: answers'. No other text."
+            ),
+            messages=[{"role": "user", "content": f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n\nQuotes:\n{listing}"}],
+        )
+        reply = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
+    except Exception as problem:  # say so in the server's window, so a check that never runs is noticed
+        print(f"AHA: the explains-check did not run ({type(problem).__name__}: {problem}); showing all quotes.", file=sys.stderr)
+        return kept
+    return parse_fits(reply, len(quotes))
+
+
+def parse_fits(reply: str, count: int) -> list[str]:
+    """Read lines like '2: partial'. A quote with no clear line keeps "answers"."""
+    fits = ["answers"] * count
+    for line in reply.splitlines():
+        number, _, word = line.partition(":")
+        number = number.strip().rstrip(".")
+        word = word.strip().lower().strip(".*' \"")
+        if number.isdigit() and 1 <= int(number) <= count and word in FITS:
+            fits[int(number) - 1] = word
+    return fits

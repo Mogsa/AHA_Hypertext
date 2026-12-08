@@ -7,24 +7,33 @@ and one fallback, "own": a short answer in AHA's own words, clearly labelled,
 used only when no quote was found anywhere.
 
 Every quote is checked word for word against its source before it is returned.
+
+Trust comes from four things, in this order:
+  1. the quote is really on the page it names (checked here, in code);
+  2. pages the author linked or cited next to the highlight are read first;
+  3. every outside card says what kind of source it is, and better kinds come
+     first (nothing is blocked: unknown sites are shown last);
+  4. a second, small model checks that each quote explains the highlight;
+     quotes that do not are dropped, quotes that only half do are marked.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Iterator
 
 from . import llm, web
 from .text import Page, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
-MAX_OUTSIDE_PAGES = 4
+MAX_OUTSIDE_PAGES = 4  # found by searching
+MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
 
 _SYSTEM = (
     "You help a reader who is stuck on some words in a text. You point at real passages; "
     "you never explain in your own words. For each place worth reading, write ONE line of at most "
-    "15 words saying what the reader will find there, and cite the sentence or two that explain. "
+    "15 words saying what to look for there, and cite the sentence or two that explain. "
     "Fewer places is better than padding. If nothing explains the words, reply exactly NONE."
 )
 
@@ -34,6 +43,9 @@ class Highlight:
     text: str
     prefix: str = ""
     suffix: str = ""
+    # What the author linked or cited in the same paragraph: [{"url": ..., "text": ...}].
+    # "text" is the link's words or the reference-list entry; "url" may be empty.
+    cited: list[dict] = field(default_factory=list)
 
     @property
     def in_context(self) -> str:
@@ -49,6 +61,9 @@ class Card:
     section: str = ""
     section_text: str = ""  # for Stretch: the full section, already in hand
     url: str = ""
+    source_kind: str = ""  # outside cards: "paper", "encyclopedia", "web page", ...
+    cited: bool = False  # the author of the page being read linked or cited this source
+    fit: str = "answers"  # the check's verdict: "answers" or "partial" ("no" is never shown)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -77,26 +92,52 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
         cards.append(
             Card("page", p.quote, p.note, page.title, section.heading if section else "", section.text if section else "", page.url)
         )
-    return cards[:MAX_CARDS]
+    return checked(h, cards)[:MAX_CARDS]
 
 
-def _outside_pages(page: Page, h: Highlight) -> list[Page]:
-    """Search the open web, then fetch the pages ourselves so quotes can be checked."""
+def checked(h: Highlight, cards: list[Card]) -> list[Card]:
+    """Drop quotes the check says do not explain the highlight; put half-answers last."""
+    fits = llm.judge(h.text, h.in_context, [c.quote for c in cards])
+    for card, fit in zip(cards, fits):
+        card.fit = fit
+    kept = [c for c in cards if c.fit != "no"]
+    return sorted(kept, key=lambda c: c.fit != "answers")
+
+
+def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
+    """(page, cited) for outside pages, best kind first. Pages the author cited are read first;
+    then the open web is searched. We fetch every page ourselves so quotes can be checked."""
+    here = page.url.split("#", 1)[0]
+    cited_urls: list[str] = []
+    for c in h.cited:
+        url = (c.get("url") or "").split("#", 1)[0]
+        if url and url != here and url not in cited_urls:
+            cited_urls.append(url)
+    cited_urls = cited_urls[:MAX_CITED_PAGES]
+    works = [" ".join(c.get("text", "").split())[:300] for c in h.cited if c.get("text")][:6]
+
+    prompt = (
+        f"Text title: {page.title!r}\nHighlighted words: {h.text!r}\nPassage: {h.in_context!r}\n\n"
+        "Find pages that explain the highlighted words as used in this passage."
+    )
+    if works:
+        prompt += "\n\nThe author cites these next to the passage. Prefer them, or pages about them, when they explain the words:\n" + "\n".join(f"- {w}" for w in works)
     found = llm.search_web(
         "You find web pages that explain a term to a reader. Search, then reply with the URLs of up to "
-        f"{MAX_OUTSIDE_PAGES} pages most likely to explain it clearly, one per line, best first. No other text.",
-        f"Text title: {page.title!r}\nHighlighted words: {h.text!r}\nPassage: {h.in_context!r}\n\n"
-        "Find pages that explain the highlighted words as used in this passage.",
+        f"{MAX_OUTSIDE_PAGES} pages most likely to explain it clearly, one per line, best first. Prefer the original "
+        "paper, a textbook, course notes or an encyclopedia over blogs and summaries. No other text.",
+        prompt,
     )
-    here = page.url.split("#", 1)[0]
-    urls = [(u, t) for u, t in found if u.split("#", 1)[0] != here][:MAX_OUTSIDE_PAGES]
-    with ThreadPoolExecutor(max_workers=MAX_OUTSIDE_PAGES) as pool:
-        fetched = list(pool.map(web.fetch_readable, [u for u, _ in urls]))
-    pages = []
-    for (_, found_title), (url, title, sections) in zip(urls, fetched):
-        if sections:
-            pages.append(Page.build(url, title or found_title or web.site(url), sections))
-    return pages
+    searched = [(u, t) for u, t in found if u.split("#", 1)[0] not in (here, *cited_urls)][:MAX_OUTSIDE_PAGES]
+    urls = [(u, "", True) for u in cited_urls] + [(u, t, False) for u, t in searched]
+    with ThreadPoolExecutor(max_workers=max(1, len(urls))) as pool:
+        fetched = list(pool.map(web.fetch_readable, [u for u, _, _ in urls]))
+    pages: list[tuple[Page, bool]] = []
+    for (_, found_title, was_cited), (url, title, sections) in zip(urls, fetched):
+        if sections and url not in [p.url for p, _ in pages]:
+            pages.append((Page.build(url, title or found_title or web.site(url), sections), was_cited))
+    # cited by the author first, then by kind of source; the order found breaks ties
+    return sorted(pages, key=lambda pc: (not pc[1], web.kind(pc[0].url)[1]))
 
 
 def elsewhere(page: Page, h: Highlight) -> list[Card]:
@@ -104,25 +145,28 @@ def elsewhere(page: Page, h: Highlight) -> list[Card]:
     outside = _outside_pages(page, h)
     if not outside:
         return []
-    pointers = llm.cite(_SYSTEM, [(p.title, p.text) for p in outside], _question(h, "these documents"))
-    cards: list[Card] = []
+    pointers = llm.cite(_SYSTEM, [(p.title, p.text) for p, _ in outside], _question(h, "these documents"))
+    cards: list[tuple[int, Card]] = []
     seen: set[str] = set()
     for p in pointers:
         if not 0 <= p.doc_index < len(outside):
             continue
-        src = outside[p.doc_index]
+        src, was_cited = outside[p.doc_index]
         if not contains_quote(p.quote, src.text) or src.url in seen:
             continue  # not word for word in the page we fetched: never shown
         seen.add(src.url)
         section = src.section_containing(p.quote) or src.section_at(p.start)
-        cards.append(
+        cards.append((
+            p.doc_index,  # the documents are already in best-first order
             Card(
                 "elsewhere", p.quote, p.note, f"{web.site(src.url)}: {src.title}",
                 section.heading if section else "", section.text if section else "",
                 web.with_fragment(src.url, section.id if section else ""),
-            )
-        )
-    return cards[:MAX_CARDS]
+                source_kind=web.kind(src.url)[0], cited=was_cited,
+            ),
+        ))
+    ordered = [card for _, card in sorted(cards, key=lambda ic: ic[0])]
+    return checked(h, ordered)[:MAX_CARDS]
 
 
 def own_words(page: Page, h: Highlight) -> Card | None:

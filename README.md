@@ -87,3 +87,20 @@ web with `pypdf`, one section per page, and prefers the arXiv web version for ar
 
 Known limits: PDFs on your disk (`file://`) are not supported yet; scanned PDFs with no text cannot be read;
 words broken by a hyphen at a line end stay broken in quotes.
+
+## Why a card can be trusted, and where it cannot
+
+1. **The words are real.** Every quote is checked word for word against the page the server itself fetched
+   (or the page you are on). A quote that is not there is never shown.
+2. **The author's own sources come first.** Links and reference-list entries in the paragraph you highlighted in
+   are sent along; the server reads those pages before searching. Such a card says "cited by this page".
+3. **Every outside card says what kind of source it is** (paper, encyclopedia, university page, documentation,
+   question and answer site, web page), and better kinds are shown first. Nothing is blocked.
+4. **A second, small model checks that the quote explains the highlight** (`AHA_JUDGE_MODEL`, default
+   `claude-haiku-5-5`; set it to `off` to skip). Quotes that do not explain are dropped; quotes that only half
+   explain are marked "Related, but may not explain it." If the check fails to run, nothing is dropped and the
+   server prints a line saying so.
+
+What this does not do: it does not tell you the source is right, only what it is and that the words are its own.
+Citations inside a PDF ("[12]") are not followed yet, because a PDF's text carries no links; on arXiv's web
+version they are.

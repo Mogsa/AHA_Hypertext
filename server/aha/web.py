@@ -174,3 +174,31 @@ def site(url: str) -> str:
 def with_fragment(url: str, section_id: str) -> str:
     base = url.split("#", 1)[0]
     return f"{base}#{urllib.parse.quote(section_id)}" if section_id else base
+
+
+# ---- what kind of source a page is ---------------------------------------
+# Used to label a card and to order cards. Nothing is ever blocked: a page of
+# an unknown kind is shown last, with its site named.
+_KINDS = [
+    ("paper", 1, ("arxiv.org", "doi.org", "openreview.net", "aclanthology.org", "mlr.press", "neurips.cc", "jmlr.org",
+                  "acm.org", "ieee.org", "springer.com", "nature.com", "science.org", "sciencedirect.com", "wiley.com",
+                  "semanticscholar.org", "ncbi.nlm.nih.gov", "biorxiv.org", "ssrn.com", "jstor.org")),
+    ("encyclopedia", 1, ("wikipedia.org", "britannica.com", "plato.stanford.edu", "scholarpedia.org", "encyclopediaofmath.org")),
+    ("documentation", 1, ("readthedocs.io", "developer.mozilla.org", "docs.python.org", "pytorch.org", "numpy.org", "scipy.org")),
+    ("question and answer site", 2, ("stackexchange.com", "stackoverflow.com", "mathoverflow.net")),
+]
+
+
+def kind(url: str) -> tuple[str, int]:
+    """(label, rank) for a page's address. Lower rank is shown earlier."""
+    host = site(url)
+    for label, rank, hosts in _KINDS:
+        if any(host == h or host.endswith("." + h) for h in hosts):
+            return label, rank
+    if host.endswith(".edu") or ".edu." in host or ".ac." in host or host.endswith(".ac"):
+        return "university page", 1
+    if host.endswith(".gov") or ".gov." in host:
+        return "government page", 1
+    if host.startswith("docs."):
+        return "documentation", 1
+    return "web page", 3

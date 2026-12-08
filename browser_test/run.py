@@ -37,7 +37,8 @@ def fake_find(page, highlight):
     if section is None:
         return
     yield Card("page", DEFINITION, "where the paper defines it", page.title, section.heading, section.text, page.url)
-    yield Card("elsewhere", OUTSIDE, "background on the Gaussian part", "127.0.0.1: Page B", "Shape", f"Intro words. {OUTSIDE} More words.", B + "#shape")
+    cited = any(c["url"].startswith(B) and "isotropic Gaussians" in c["text"] for c in highlight.cited)
+    yield Card("elsewhere", OUTSIDE, "background on the Gaussian part", "127.0.0.1: Page B", "Shape", f"Intro words. {OUTSIDE} More words.", B + "#shape", source_kind="web page", cited=cited, fit="partial")
 
 
 def make_pdf(path):
@@ -137,6 +138,8 @@ def main():
 
         panel.click("#next")
         check("the arrow brings the 'Elsewhere' card with the exact quote", panel.inner_text("#where").lower().startswith("elsewhere") and panel.inner_text(f"{on_screen} .quote") == OUTSIDE)
+        check("a source the page's author cited next to the highlight is named as such", panel.inner_text("#where").lower().endswith("cited by this page"))
+        check("a quote that only half explains is marked", "may not explain" in panel.inner_text(f"{on_screen} .partial"))
         panel.click(f"{on_screen} button:text('Stretch')")
         check("Stretch unfolds the section with the quote marked", panel.inner_text(f"{on_screen} .stretch mark") == OUTSIDE)
         if os.environ.get("SHOT"):  # a picture of the panel at side-panel width, to look at

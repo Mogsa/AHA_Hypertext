@@ -71,7 +71,7 @@ function show(index) {
   shown = Math.max(0, Math.min(index, all.length - 1));
   all.forEach((node, i) => { node.hidden = i !== shown; });
   const node = all[shown];
-  whereEl.textContent = [WHERE[node.dataset.group], node.dataset.site].filter(Boolean).join(" · ");
+  whereEl.textContent = [WHERE[node.dataset.group], node.dataset.site, node.dataset.kind].filter(Boolean).join(" · ");
   $("count").textContent = `${shown + 1} of ${all.length}`;
   $("prev").disabled = shown === 0;
   $("next").disabled = shown === all.length - 1;
@@ -116,6 +116,8 @@ function drawCard(card, ctx) {
   const node = el("div", "card");
   node.dataset.group = WHERE[card.group] ? card.group : "elsewhere";
   if (card.group === "elsewhere" && card.url) try { node.dataset.site = new URL(card.url).hostname.replace(/^www\./, ""); } catch {}
+  // What kind of source this is. A source the author of this page cited is said so first.
+  if (card.group === "elsewhere") node.dataset.kind = card.cited ? "cited by this page" : card.source_kind || "";
   if (card.group === "own") {
     node.classList.add("own");
     node.append(el("p", "own-label", "AHA's own words. No source was found for this, so check it."));
@@ -123,6 +125,7 @@ function drawCard(card, ctx) {
   } else {
     node.append(el("blockquote", "quote", card.quote));
     if (card.pointer) node.append(el("p", "pointer", card.pointer));
+    if (card.fit === "partial") node.append(el("p", "partial", "Related, but may not explain it."));
     node.append(el("p", "source", [card.source_title, card.section].filter(Boolean).join(" · ")));
 
     const actions = el("div", "actions");

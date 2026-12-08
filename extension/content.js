@@ -35,9 +35,34 @@
     after.setEnd(block, block.childNodes.length);
     return {
       text,
+      cited: citedNear(block),
       prefix: before.toString().replace(/\s+/g, " ").slice(-CONTEXT),
       suffix: after.toString().replace(/\s+/g, " ").slice(0, CONTEXT),
     };
+  }
+
+  // What the author linked or cited in the paragraph the reader is in. These
+  // are the sources the author chose, so AHA reads them before searching.
+  // A link to a reference-list entry on the same page ("[12]") is followed to
+  // that entry: its words, and the first outside link in it.
+  function citedNear(block) {
+    if (!block || block === document.body) return [];
+    const here = location.href.split("#")[0];
+    const out = [];
+    const add = (url, text) => {
+      url = /^https?:/.test(url) && url.split("#")[0] !== here ? url : "";
+      text = squash(text || "").slice(0, 300);
+      if ((url || text.length > 20) && !out.some((c) => c.url === url && c.text === text)) out.push({ url, text });
+    };
+    for (const link of block.querySelectorAll("a[href]")) {
+      if (out.length >= 8) break;
+      if (link.href.split("#")[0] !== here) { add(link.href, link.textContent); continue; }
+      const entry = link.hash.length > 1 ? document.getElementById(decodeURIComponent(link.hash.slice(1))) : null;
+      if (!entry || entry.contains(block)) continue;
+      const outside = [...entry.querySelectorAll("a[href]")].find((a) => /^https?:/.test(a.href) && a.href.split("#")[0] !== here);
+      add(outside?.href || "", entry.textContent);
+    }
+    return out;
   }
 
   let timer = null;

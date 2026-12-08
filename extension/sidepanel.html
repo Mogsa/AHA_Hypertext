@@ -6,33 +6,55 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
+  <!-- Chrome draws the panel's own title bar, so there is no header here. -->
   <nav id="trail" class="trail" hidden></nav>
   <button id="back" class="back" hidden></button>
-  <header>
-    <div id="words" class="words empty">Highlight words on the page.</div>
-    <button id="find" class="primary" disabled title="Find (Alt+A)">Find</button>
-  </header>
-  <input id="question" type="text" maxlength="300" placeholder="Ask a question (optional)" autocomplete="off">
-  <p id="status" class="status"></p>
+
+  <!-- What you are asking about: the words you highlighted, and a question if you have one. -->
+  <section class="surface ask">
+    <div id="words" class="words empty">Highlight a passage to see where else it leads.</div>
+    <div class="row">
+      <input id="question" type="text" maxlength="300" placeholder="Ask a question (optional)" autocomplete="off">
+      <button id="find" class="primary" disabled title="Find (Alt+A, or Enter)">Find</button>
+    </div>
+  </section>
+
+  <div class="under">
+    <button id="mode" class="mode" hidden></button>
+    <p id="status" class="status"></p>
+  </div>
   <button id="open-pdf" class="primary" hidden></button>
 
   <!-- One card at a time. The others wait behind the arrows. -->
-  <main id="view" hidden>
-    <p id="where" class="where"></p>
+  <main id="view" class="surface" hidden>
+    <div class="head">
+      <img id="favicon" width="16" height="16" alt="" hidden>
+      <p id="where" class="where"></p>
+      <nav id="pager" class="pager" hidden>
+        <button id="prev" title="Previous (left arrow)" aria-label="Previous card">‹</button>
+        <span id="count"></span>
+        <button id="next" title="Next (right arrow)" aria-label="Next card">›</button>
+      </nav>
+    </div>
     <div id="cards"></div>
-    <nav id="pager" class="pager" hidden>
-      <button id="prev" class="plain" title="Previous (left arrow)">‹</button>
-      <span id="count"></span>
-      <button id="next" class="plain" title="Next (right arrow)">›</button>
-    </nav>
   </main>
+  <div id="skeleton" class="surface skeleton" hidden aria-hidden="true"><i></i><i></i><i></i></div>
 
-  <details id="group-backlinks" hidden>
+  <!-- Google's answer is kept apart from AHA's checked quotes, and shown as Google gave it. -->
+  <details id="google" class="surface" hidden>
+    <summary>Google Search answer</summary>
+    <p class="note">Written by Gemini from a Google search. AHA has not checked it and does not read or save its links.</p>
+    <div id="google-text" class="google-text"></div>
+    <ul id="google-links" class="google-links"></ul>
+    <iframe id="google-chip" title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+  </details>
+
+  <details id="group-backlinks" class="surface" hidden>
     <summary></summary>
     <div class="cards"></div>
   </details>
 
-  <footer><button id="map" class="plain" title="Everything you have highlighted and followed">Map</button></footer>
+  <footer><button id="map" title="Everything you have highlighted and followed">Map</button></footer>
   <script src="sidepanel.js"></script>
 </body>
 </html>

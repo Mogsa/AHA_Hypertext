@@ -32,13 +32,16 @@ DEFINITION = "SIGReg is a penalty that matches embeddings to an isotropic Gaussi
 OUTSIDE = "An isotropic Gaussian has the same variance in every direction."
 
 
+GOOGLE = "Google says: it keeps embeddings **spread**."
+
 SEEN = {}  # what the stand-in server was last sent, so the test can look at it
 
 
 def fake_find(page, highlight):
-    SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix, question=highlight.question)
+    SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix, question=highlight.question, mode=highlight.mode)
     if highlight.question:
         yield Card("answer", "", "A short answer in AHA's own words.")
+        yield Card("google", "", GOOGLE, extra={"chip": "<a href='https://www.google.com/search?q=gaussian'>gaussian</a>", "links": [{"url": "https://example.org/g", "title": "Example"}]})
     section = page.section_containing(DEFINITION)
     if section is None:
         return
@@ -240,6 +243,28 @@ def main():
         check("the quick answer comes first and is labelled as AHA's own words", panel_q.inner_text("#where").lower() == "quick answer" and "own words" in panel_q.inner_text(".card:not([hidden]) .own-label"))
         panel_q.click("#next")
         check("the checked quotes follow it", panel_q.inner_text(".card:not([hidden]) .quote") == DEFINITION)
+        check("Google's answer sits in a box of its own, outside the cards", panel_q.locator("#google").is_visible() and panel_q.locator("#cards .card").count() == 3)
+        panel_q.click("#google summary")
+        check("Google's answer is shown word for word, with its links and its search chip", panel_q.inner_text("#google-text") == GOOGLE and panel_q.get_attribute("#google-links a", "href") == "https://example.org/g" and "google.com/search" in panel_q.get_attribute("#google-chip", "srcdoc"))
+        check("a page with no sign of being a paper is read as a web page", panel_q.inner_text("#mode") == "Web page" and SEEN["mode"] == "web")
+        panel_q.click("#mode")
+        panel_q.press("#question", "Enter")
+        for _ in range(40):
+            if SEEN["mode"] == "paper":
+                break
+            panel_q.wait_for_timeout(100)
+        check("one click on the label switches to paper mode, and the server is told", panel_q.inner_text("#mode") == "Paper" and SEEN["mode"] == "paper")
+        if os.environ.get("SHOT"):
+            panel_q.set_viewport_size({"width": 380, "height": 760})
+            panel_q.locator("#count", has_text="1 of 3").wait_for(timeout=8000)
+            panel_q.click("#next")
+            panel_q.mouse.move(200, 600)
+            panel_q.wait_for_timeout(400)
+            panel_q.screenshot(path=os.environ["SHOT"].replace(".png", "-question.png"))
+            panel_q.emulate_media(color_scheme="dark")
+            panel_q.wait_for_timeout(400)
+            panel_q.screenshot(path=os.environ["SHOT"].replace(".png", "-dark.png"))
+            panel_q.emulate_media(color_scheme="light")
 
         # ---- maths: a formula is one token of TeX, never loose glyphs
         M = f"http://127.0.0.1:{PAGES_PORT}/m.html"
@@ -292,6 +317,7 @@ def main():
         panel_r.click("#find")
         panel_r.locator("#count", has_text="1 of 2").wait_for(timeout=8000)
         check("Find reads the PDF's text, and finds a quote that runs over two lines", panel_r.inner_text(".card:not([hidden]) .quote") == DEFINITION)
+        check("a PDF in the reader is read as a paper", panel_r.inner_text("#mode") == "Paper · PDF" and SEEN["mode"] == "paper")
         check("the card names the PDF page", "Page 1" in panel_r.inner_text(".card:not([hidden]) .source"))
         panel_r.click(".card:not([hidden]) button:text('Go there')")
         check("Go there flashes the passage in the PDF", until(reader, f"({FLASH}) === {DEFINITION!r}"))

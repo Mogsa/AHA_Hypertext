@@ -284,14 +284,27 @@
   }
   if (!IS_PDF) repaint();
 
+  // ---- 5. is this a paper? Told from the page itself, with no model call --
+  function pageKind() {
+    const meta = (name) => document.querySelector(`meta[name="${name}" i]`);
+    if (/(^|\.)arxiv\.org$|(^|\.)ar5iv\./.test(location.hostname) || /^https?:\/\/([a-z]+\.)?arxiv\.org\//.test(DOC_URL)) return { paper: true, why: "arXiv" };
+    if (READER) return { paper: true, why: "PDF" };
+    if (meta("citation_title") || meta("citation_doi") || /(^|\.)doi\.org$/.test(location.hostname) || /\/doi\/(abs\/|full\/|pdf\/)?10\.\d{4,}/.test(DOC_URL)) return { paper: true, why: "journal" };
+    const headed = (words) => [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].some((h) => words.test(h.textContent));
+    const references = headed(/^\s*(\d+\.?\s*)?(references|bibliography|works cited)\s*$/i);
+    const abstract = headed(/^\s*abstract\s*$/i) || document.querySelector(".abstract, #abstract, .ltx_abstract");
+    if (references && abstract) return { paper: true, why: "" };
+    return { paper: false, why: "" };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     // A message for one tab's reader page arrives at every AHA page: answer only our own.
     if (message.forTab != null && (!READER || message.forTab !== READER.tabId)) return;
     if (message.type === "what") {
-      reply({ pdf: IS_PDF });
+      reply({ pdf: IS_PDF, kind: pageKind() });
     } else if (message.type === "get-page") {
       if (IS_PDF) return reply({ pdf: true, url: DOC_URL });
-      reply({ url: DOC_URL, title: READER?.title || pageTitle(), sections: READER ? READER.sections() : pageSections(), selection: currentSelection() });
+      reply({ url: DOC_URL, title: READER?.title || pageTitle(), sections: READER ? READER.sections() : pageSections(), selection: currentSelection(), kind: pageKind() });
     } else if (message.type === "go-to") {
       reply({ found: goTo(message.quote), pdf: IS_PDF });
     } else if (message.type === "repaint") {

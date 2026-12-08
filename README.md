@@ -111,3 +111,35 @@ The panel has one optional line: "Ask a question". Type a question, with or with
 The question narrows what is quoted, what is searched for and what the check asks. A quick answer in AHA's own
 words comes first, labelled as such, and the checked quote cards follow it. One question gives one set of cards;
 there is no conversation.
+
+## Where AHA searches, and the optional keys
+
+Claude's own web search always runs. Three more sources can run beside it. Each
+needs a key in `server/.env`; leave a key out and that source is simply skipped.
+
+| Line in `server/.env` | What it adds |
+|---|---|
+| `S2_API_KEY=...` (optional even for this one) | Semantic Scholar, for papers. It works with no key, only slower and with stricter limits. Used in paper mode. |
+| `EXA_API_KEY=...` or `BRAVE_API_KEY=...` | A second web search that ranks by meaning (Exa) or from an independent index (Brave), so results are not only the popular ones. |
+| `GEMINI_API_KEY=...` | A "Google Search answer" box: Gemini's answer grounded in Google Search. `AHA_GEMINI_MODEL` picks the model. Needs billing turned on in Google AI Studio. |
+
+Every page that comes back from Claude, Semantic Scholar, Exa or Brave is
+fetched and its quotes are checked word for word, as before. Sources are ranked
+by kind (a cited source first, then papers, reference works, documentation),
+never blocked.
+
+The Google box is different on purpose. Google's terms for grounded answers do
+not allow using its links to fetch or scrape pages, mixing them into other
+results, or storing them. So AHA shows that answer in a box of its own, exactly
+as Google gave it, with Google's search chip, and does nothing else with it: no
+fetching, no ranking, no map entry, no log. If you click one of its links, the
+page opens like any other page and AHA works on it as usual.
+
+## Paper or web page
+
+The panel shows a small label under the question box: "Paper · arXiv",
+"Paper · PDF", "Paper · journal", "Paper" or "Web page". AHA works it out from
+the page itself with no model call: the address (arXiv, a DOI), the page's own
+`citation_*` labels, AHA's PDF reader, or a reference list together with an
+abstract. Click the label to switch. In paper mode the paper's own references
+and Semantic Scholar are searched first; in web mode the open web is.

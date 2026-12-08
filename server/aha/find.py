@@ -29,11 +29,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Iterator
 
-from . import llm, web
+from . import llm, sources, web
 from .text import Page, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
-MAX_OUTSIDE_PAGES = 4  # found by searching
+MAX_OUTSIDE_PAGES = 5  # found by searching
 MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
 
 _SYSTEM = (
@@ -53,6 +53,7 @@ class Highlight:
     # "text" is the link's words or the reference-list entry; "url" may be empty.
     cited: list[dict] = field(default_factory=list)
     question: str = ""  # typed by the reader; "text" may then be empty
+    mode: str = "web"  # "paper": the reader is in a paper, so papers are looked for first; "web": the open web first
 
     def describe(self) -> str:
         """The reader's request, for a prompt."""
@@ -70,13 +71,14 @@ class Highlight:
 
 @dataclass
 class Card:
-    group: str  # "page" | "elsewhere" | "own" | "answer"
+    group: str  # "page" | "elsewhere" | "own" | "answer" | "google"
     quote: str  # exact words from the source ("" for group "own")
     pointer: str  # one line by the model
     source_title: str = ""
     section: str = ""
     section_text: str = ""  # for Stretch: the full section, already in hand
     url: str = ""
+    extra: dict = field(default_factory=dict)  # group "google" only: {"chip": html, "links": [{"uri","title"}]}
     source_kind: str = ""  # outside cards: "paper", "encyclopedia", "web page", ...
     cited: bool = False  # the author of the page being read linked or cited this source
     fit: str = "answers"  # the check's verdict: "answers" or "partial" ("no" is never shown)
@@ -123,8 +125,13 @@ def checked(h: Highlight, cards: list[Card]) -> list[Card]:
 
 
 def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
-    """(page, cited) for outside pages, best kind first. Pages the author cited are read first;
-    then the open web is searched. We fetch every page ourselves so quotes can be checked."""
+    """(page, cited) for outside pages, best first. We fetch every page ourselves so quotes can be checked.
+
+    Who suggests pages: the author (links and references next to the highlight), Claude's web search,
+    an extra web search if the reader has a key for one (Exa or Brave), and, in a paper, Semantic Scholar.
+    Order: the author's sources, then (in a paper) papers, then by kind of source. Accuracy before
+    popularity: a paper, textbook or encyclopedia goes ahead of a blog whichever engine found it.
+    Nothing is blocked; pages past the limit are simply not read this time."""
     here = page.url.split("#", 1)[0]
     cited_urls: list[str] = []
     for c in h.cited:
@@ -140,13 +147,41 @@ def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
     )
     if works:
         prompt += "\n\nThe author cites these next to the passage. Prefer them, or pages about them, when they explain the words:\n" + "\n".join(f"- {w}" for w in works)
-    found = llm.search_web(
-        "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
-        f"{MAX_OUTSIDE_PAGES} pages most likely to explain it clearly, one per line, best first. Prefer the original "
-        "paper, a textbook, course notes or an encyclopedia over blogs and summaries. No other text.",
-        prompt,
-    )
-    searched = [(u, t) for u, t in found if u.split("#", 1)[0] not in (here, *cited_urls)][:MAX_OUTSIDE_PAGES]
+    subject = h.question or h.text
+    ask = h.question or f"What does {h.text!r} mean? (in: {page.title})"
+
+    def quietly(search, *args) -> list[tuple[str, str]]:
+        try:
+            return search(*args)
+        except Exception:  # one engine failing must not lose the others
+            return []
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        by_claude = pool.submit(
+            quietly, llm.search_web,
+            "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
+            f"{MAX_OUTSIDE_PAGES} pages most likely to explain it accurately, one per line, best first. Prefer the original "
+            "paper, a textbook, course notes or an encyclopedia over blogs, summaries and popular pages. No other text.",
+            prompt,
+        )
+        by_engine = pool.submit(quietly, sources.web, ask)
+        by_scholar = pool.submit(quietly, sources.semantic_scholar, subject) if h.mode == "paper" else None
+        papers = by_scholar.result() if by_scholar else []
+        others = by_engine.result() + by_claude.result()
+
+    def fresh(found: list[tuple[str, str]], taken: list[str]) -> list[tuple[str, str]]:
+        out = []
+        for u, t in found:
+            bare = u.split("#", 1)[0]
+            if bare not in (here, *cited_urls, *taken):
+                taken.append(bare)
+                out.append((u, t))
+        return out
+
+    taken: list[str] = []
+    papers = fresh(papers, taken)[:2]  # Semantic Scholar matches on keywords, so only its top results
+    others = sorted(fresh(others, taken), key=lambda ut: web.kind(ut[0])[1])  # better kinds first; a stable sort
+    searched = (papers + others)[:MAX_OUTSIDE_PAGES]
     urls = [(u, "", True) for u in cited_urls] + [(u, t, False) for u, t in searched]
     with ThreadPoolExecutor(max_workers=max(1, len(urls))) as pool:
         fetched = list(pool.map(web.fetch_readable, [u for u, _, _ in urls]))
@@ -210,9 +245,21 @@ def quick_answer(page: Page, h: Highlight) -> Card | None:
     return Card("answer", "", answer) if answer else None
 
 
+def google_answer(page: Page, h: Highlight) -> Card | None:
+    """Gemini's answer with Google Search, passed through untouched. See sources.py for why it is kept apart."""
+    prompt = h.question or f"What does {h.text!r} mean here?"
+    if h.text:
+        prompt += f"\n\nContext, from {page.title!r}: {h.in_context}"
+    else:
+        prompt += f"\n\n(Asked while reading {page.title!r}.)"
+    found = sources.google(prompt)
+    return Card("google", "", found["text"], extra={"chip": found["chip"], "links": found["links"]}) if found else None
+
+
 def find(page: Page, h: Highlight) -> Iterator[Card]:
     """Yield cards as they are ready: the quick answer to a typed question, the page's own quotes, then outside ones."""
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        by_google = pool.submit(google_answer, page, h) if sources.google_enabled() else None
         quick = pool.submit(quick_answer, page, h) if h.question else None
         inside = pool.submit(in_page, page, h)
         outside = pool.submit(elsewhere, page, h)
@@ -233,6 +280,14 @@ def find(page: Page, h: Highlight) -> Iterator[Card]:
                     yield card
             except Exception as e:  # one group failing must not hide the other
                 errors.append(e)
+        if by_google:  # last, and on a card of its own: Google's result is not mixed with AHA's
+            try:
+                card = by_google.result()
+                if card:
+                    any_card = True
+                    yield card
+            except Exception:
+                pass
         if len(errors) == 2:
             raise errors[0]
     if not any_card:

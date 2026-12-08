@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aha import find, llm, web
+from aha import find, llm, sources, web
 from aha.find import Highlight
 from aha.text import Page
 
@@ -53,6 +53,10 @@ def fakes(monkeypatch):
         return [(PAGE.url, "self"), (BLOG, "a blog"), (URL, "found title"), ("https://dead.example.org/x", "dead")]
 
     monkeypatch.setattr(llm, "search_web", search_web)
+    state.engine, state.scholar, state.asked = [], [], []
+    monkeypatch.setattr(sources, "web", lambda query, limit=5: state.asked.append(("web", query)) or state.engine)
+    monkeypatch.setattr(sources, "semantic_scholar", lambda query, limit=4: state.asked.append(("scholar", query)) or state.scholar)
+    monkeypatch.setattr(sources, "google_enabled", lambda: False)
     monkeypatch.setattr(web, "fetch", lambda url: WEB.get(url, ("", [])))
     return state
 
@@ -182,3 +186,43 @@ def test_a_question_with_no_highlight_reads_the_page_and_needs_no_fallback(fakes
 def test_without_a_question_nothing_changes(fakes):
     fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
     assert [c.group for c in find.find(PAGE, H)] == ["page"] and fakes.said == []
+
+
+# ---- more than one search engine, paper mode, Google kept apart ------------
+
+def test_in_a_paper_semantic_scholar_is_asked_and_its_papers_go_first(fakes):
+    fakes.scholar = [(CITED, "The cited paper")]
+    pages = find._outside_pages(PAGE, Highlight("SIGReg", mode="paper"))
+    assert [p.url for p, _ in pages][0] == CITED
+    assert ("scholar", "SIGReg") in fakes.asked
+
+
+def test_on_a_web_page_semantic_scholar_is_not_asked(fakes):
+    find._outside_pages(PAGE, Highlight("SIGReg"))
+    assert [who for who, _ in fakes.asked] == ["web"]
+
+
+def test_pages_from_every_engine_are_merged_once_and_accurate_kinds_come_first(fakes):
+    fakes.engine = [(BLOG, "again"), (CITED, "paper via the extra engine")]
+    pages = find._outside_pages(PAGE, H)
+    assert [p.url for p, _ in pages] == [CITED, URL, BLOG]  # paper, university page, blog; the blog only once
+
+
+def test_one_engine_failing_does_not_lose_the_others(fakes, monkeypatch):
+    def boom(query, limit=5):
+        raise OSError("down")
+
+    monkeypatch.setattr(sources, "web", boom)
+    assert [p.url for p, _ in find._outside_pages(PAGE, H)] == [URL, BLOG]
+
+
+def test_googles_answer_is_one_separate_last_card_and_its_links_are_never_fetched(fakes, monkeypatch):
+    fetched = []
+    monkeypatch.setattr(web, "fetch", lambda url: fetched.append(url) or WEB.get(url, ("", [])))
+    monkeypatch.setattr(sources, "google_enabled", lambda: True)
+    monkeypatch.setattr(sources, "google", lambda prompt: {"text": "Gemini says so.", "chip": "<div>chip</div>", "links": [{"uri": "https://vertexaisearch.cloud.google.com/x", "title": "example.com"}]})
+    fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
+    cards = list(find.find(PAGE, H))
+    assert [c.group for c in cards] == ["page", "google"]
+    assert cards[-1].pointer == "Gemini says so." and cards[-1].extra["chip"] == "<div>chip</div>"
+    assert not any("vertexaisearch" in url for url in fetched)

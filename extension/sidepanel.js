@@ -8,7 +8,8 @@ const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn
 const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
 const backlinksEl = $("group-backlinks"), trailEl = $("trail"), pdfBtn = $("open-pdf");
 const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found", answer: "Quick answer" };
-const questionEl = $("question");
+const questionEl = $("question"), modeBtn = $("mode"), skeletonEl = $("skeleton"), googleEl = $("google"), iconEl = $("favicon");
+const modes = new Map(); // tab -> {url, detected: {paper, why}, chosen: "paper" | "web" | null}
 
 let selection = null; // {text, prefix, suffix}
 let tabId = null;     // the tab the selection came from
@@ -45,6 +46,25 @@ function offerPdf(tab) {
   };
 }
 
+// Paper or web page? The page layer guesses for free (address, the page's own
+// labels, a reference list); the reader can overrule it with one click.
+const modeOf = (tab) => { const m = modes.get(tab); return m ? m.chosen || (m.detected.paper ? "paper" : "web") : "web"; };
+function noteKind(tab, url, kind) {
+  const old = modes.get(tab);
+  modes.set(tab, { url, detected: kind || { paper: false, why: "" }, chosen: old?.url === url ? old.chosen : null });
+}
+function drawMode(tab) {
+  const m = modes.get(tab);
+  modeBtn.hidden = !m;
+  if (!m) return;
+  const paper = modeOf(tab) === "paper";
+  modeBtn.textContent = paper ? ["Paper", m.detected.paper && m.detected.why].filter(Boolean).join(" · ") : "Web page";
+  modeBtn.title = paper
+    ? "Reading this as a paper: its own references and Semantic Scholar are searched first. Click to read it as a web page."
+    : "Reading this as a web page: the open web is searched first. Click to read it as a paper.";
+  modeBtn.onclick = () => { m.chosen = paper ? "web" : "paper"; drawMode(tab); };
+}
+
 function setStatus(text, isError = false) {
   statusEl.textContent = text;
   statusEl.classList.toggle("error", isError);
@@ -63,6 +83,9 @@ function showSelection(sel, fromTab) {
 function clearCards() {
   cardsEl.replaceChildren();
   viewEl.hidden = true;
+  skeletonEl.hidden = true;
+  googleEl.hidden = true;
+  googleEl.open = false;
   shown = 0;
 }
 
@@ -74,6 +97,8 @@ function show(index) {
   all.forEach((node, i) => { node.hidden = i !== shown; });
   const node = all[shown];
   whereEl.textContent = [WHERE[node.dataset.group], node.dataset.site, node.dataset.kind].filter(Boolean).join(" · ");
+  iconEl.hidden = !node.dataset.icon;
+  if (node.dataset.icon) iconEl.src = `${chrome.runtime.getURL("/_favicon/")}?pageUrl=${encodeURIComponent(node.dataset.icon)}&size=16`;
   $("count").textContent = `${shown + 1} of ${all.length}`;
   $("prev").disabled = shown === 0;
   $("next").disabled = shown === all.length - 1;
@@ -113,13 +138,38 @@ function stretched(sectionText, quote) {
   return box;
 }
 
+// Google's answer goes in a box of its own, as Google gave it: the text
+// unchanged, its links as plain links that open in a new tab, and Google's own
+// search chip. AHA does not fetch, rank, save or count clicks on any of it.
+function drawGoogle(card) {
+  $("google-text").textContent = card.pointer || "";
+  const list = $("google-links");
+  list.replaceChildren();
+  for (const link of card.extra?.links || []) {
+    if (!/^https?:/.test(link.url || "")) continue;
+    const a = el("a", "", link.title || link.url);
+    a.href = link.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    const item = el("li");
+    item.append(a);
+    list.append(item);
+  }
+  const chip = $("google-chip");
+  chip.hidden = !card.extra?.chip;
+  chip.srcdoc = card.extra?.chip ? `<base target="_blank">${card.extra.chip}` : "";
+  googleEl.hidden = false;
+}
+
 // ctx = {tab, page, highlight, anchor()}: where this card was asked from.
 function drawCard(card, ctx) {
+  skeletonEl.hidden = true;
+  if (card.group === "google") return drawGoogle(card);
   const node = el("div", "card");
   node.dataset.group = WHERE[card.group] ? card.group : "elsewhere";
   if (card.group === "elsewhere" && card.url) try { node.dataset.site = new URL(card.url).hostname.replace(/^www\./, ""); } catch {}
   // What kind of source this is. A source the author of this page cited is said so first.
   if (card.group === "elsewhere") node.dataset.kind = card.cited ? "cited by this page" : card.source_kind || "";
+  if (card.group === "elsewhere" && card.url) node.dataset.icon = card.url;
+  else if (card.group === "page") node.dataset.icon = ctx.page.url;
   if (card.group === "answer") {
     node.classList.add("own");
     node.append(el("p", "own-label", "AHA's own words, not a source. The quotes that follow are the check."));
@@ -129,14 +179,23 @@ function drawCard(card, ctx) {
     node.append(el("p", "own-label", "AHA's own words. No source was found for this, so check it."));
     node.append(el("p", "pointer", card.pointer));
   } else {
-    node.append(el("blockquote", "quote", card.quote));
+    const quote = el("blockquote", "quote", card.quote);
+    node.append(quote);
+    if (card.quote.length > 420) { // a long quote is cut short until asked for
+      quote.classList.add("clamped");
+      const more = el("button", "more", "more");
+      more.onclick = () => { more.textContent = quote.classList.toggle("clamped") ? "more" : "less"; };
+      node.append(more);
+    }
     if (card.pointer) node.append(el("p", "pointer", card.pointer));
     if (card.fit === "partial") node.append(el("p", "partial", "Related, but may not explain it."));
     node.append(el("p", "source", [card.source_title, card.section].filter(Boolean).join(" · ")));
 
     const actions = el("div", "actions");
+    const act = (button) => actions.prepend(button); // the one main action comes first
     if (card.section_text) {
-      const stretchBtn = el("button", "", "Stretch");
+      const stretchBtn = el("button", "quiet", "Stretch");
+      stretchBtn.title = "Unfold the passage around this quote";
       let open = null;
       stretchBtn.onclick = () => {
         if (open) { open.remove(); open = null; stretchBtn.textContent = "Stretch"; return; }
@@ -148,23 +207,24 @@ function drawCard(card, ctx) {
       actions.append(stretchBtn);
     }
     if (card.group === "page") {
-      const goBtn = el("button", "", "Go there");
+      const goBtn = el("button", "primary", "Go there");
       goBtn.onclick = async () => {
         await saveLink(ctx.anchor(), card, ctx.page);
         const reply = await tell(ctx.tab, { type: "go-to", quote: card.quote });
         if (!reply?.found) setStatus("Could not find that passage on the page as it is now.", true);
         tell(ctx.tab, { type: "repaint" });
       };
-      actions.append(goBtn);
+      act(goBtn);
     } else if (card.url) {
-      const followBtn = el("button", "", "Follow");
+      const followBtn = el("button", "primary", "Follow");
+      followBtn.title = "Open the source at this passage";
       followBtn.onclick = async () => {
         await saveLink(ctx.anchor(), card, ctx.page);
         const from = { tabId: ctx.tab, title: ctx.page.title, quote: ctx.highlight?.text || "" };
         const reply = await chrome.runtime.sendMessage({ type: "open-at", url: card.url, quote: card.quote, from });
         if (reply && !reply.found) setStatus("Opened the page, but could not find the exact passage on it.", true);
       };
-      actions.append(followBtn);
+      act(followBtn);
     }
     node.append(actions);
   }
@@ -182,6 +242,7 @@ async function find() {
 
   const page = await tell(useTab, { type: "get-page" });
   if (page?.pdf || (!page && looksLikePdf(tab.url || ""))) return offerPdf(tab);
+  if (page) { noteKind(useTab, page.url, page.kind); drawMode(useTab); }
   if (!page) return setStatus("AHA cannot read this page. Reload it once, or it may be a page Chrome protects (the Web Store, a settings page).", true);
   const highlight = page.selection || (tabId === useTab ? selection : null);
   const question = questionEl.value.trim();
@@ -191,12 +252,19 @@ async function find() {
   if (!page.sections.length) return setStatus("No readable text found on this page.", true);
 
   setStatus("Looking for quotes…");
+  // Nothing for a moment, then the outline of a card, so a short wait does not flicker.
+  const waiting = setTimeout(() => { if (mine === run && !cardsEl.children.length) skeletonEl.hidden = false; }, 300);
+  try { await ask(mine, useTab, page, highlight, question); }
+  finally { clearTimeout(waiting); if (mine === run) skeletonEl.hidden = true; }
+}
+
+async function ask(mine, useTab, page, highlight, question) {
   let response;
   try {
     response = await fetch(`${SERVER}/api/find`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: page.url, title: page.title, sections: page.sections, highlight, question }),
+      body: JSON.stringify({ url: page.url, title: page.title, sections: page.sections, highlight, question, mode: modeOf(useTab) }),
     });
   } catch {
     return setStatus("The AHA server is not running. Start it with: uv run python -m aha.server", true);
@@ -237,6 +305,7 @@ async function refreshTrail() {
   trailEl.hidden = true;
   backlinksEl.hidden = true;
   if (!tab) return;
+  if (!modes.has(tab.id)) modeBtn.hidden = true;
   // Walk back through "reached from" to the page the reader started on.
   const steps = [];
   for (let id = tab.id, seen = new Set(); steps.length < 12 && !seen.has(id); ) {
@@ -284,6 +353,9 @@ async function refreshTrail() {
   backlinksEl.hidden = !list.children.length;
   // Say so at once when the tab is a PDF that AHA cannot read where it is.
   const what = await tell(tab.id, { type: "what" });
+  if (what && !what.pdf) noteKind(tab.id, docUrl(tab.url), what.kind);
+  else modes.delete(tab.id);
+  drawMode(tab.id);
   if (what?.pdf || (!what && looksLikePdf(tab.url || ""))) offerPdf(tab);
   else if (!pdfBtn.hidden) setStatus("");
 }

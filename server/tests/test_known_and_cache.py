@@ -59,8 +59,8 @@ def test_named_sources_resolves_drops_and_never_repeats(monkeypatch):
     monkeypatch.setattr(sources, "_json", lambda *a, **k: None)  # the paper title finds nothing
     monkeypatch.setattr(
         llm,
-        "say",
-        lambda system, prompt, max_tokens=400: "arxiv: 2105.04906\npaper: Made Up Title\nwikipedia: Covariance matrix\narxiv: 2105.04906",
+        "name_sources",
+        lambda system, prompt: "arxiv: 2105.04906\npaper: Made Up Title\nwikipedia: Covariance matrix\narxiv: 2105.04906",
     )
     assert known.named_sources("What is SIGReg?") == [
         ("https://arxiv.org/abs/2105.04906", ""),
@@ -69,13 +69,13 @@ def test_named_sources_resolves_drops_and_never_repeats(monkeypatch):
 
 
 def test_knowing_nothing_or_failing_gives_nothing(monkeypatch):
-    monkeypatch.setattr(llm, "say", lambda system, prompt, max_tokens=400: "NONE")
+    monkeypatch.setattr(llm, "name_sources", lambda system, prompt: "NONE")
     assert known.named_sources("x") == []
 
     def boom(*a, **k):
         raise RuntimeError("no key")
 
-    monkeypatch.setattr(llm, "say", boom)
+    monkeypatch.setattr(llm, "name_sources", boom)
     assert known.named_sources("x") == []
 
 

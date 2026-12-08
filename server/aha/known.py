@@ -112,7 +112,7 @@ def named_sources(prompt: str) -> list[tuple[str, str]]:
 
     Never raises: knowing nothing, or failing, gives [] and the caller searches instead."""
     try:
-        reply = llm.say(SYSTEM, prompt, max_tokens=300)
+        reply = llm.name_sources(SYSTEM, prompt)
     except Exception:  # noqa: BLE001 (a failure here must only mean "search as before")
         return []
     if not reply or reply.strip().upper() == "NONE":

@@ -29,12 +29,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Iterator
 
-from . import llm, sources, web
+from . import cache, excerpt, known, llm, sources, web
 from .text import Page, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
 MAX_OUTSIDE_PAGES = 5  # found by searching
 MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
+ENOUGH_KNOWN = 2  # pages from the author's citations and the model's own knowledge that make a web search unnecessary
 
 _SYSTEM = (
     "You help a reader who is stuck on some words in a text, or has a question about it. You point at real passages; "
@@ -125,13 +126,21 @@ def checked(h: Highlight, cards: list[Card]) -> list[Card]:
 
 
 def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
-    """(page, cited) for outside pages, best first. We fetch every page ourselves so quotes can be checked.
+    """(page, cited) for outside pages, best first. See `_outside_pages_searched`."""
+    return _outside_pages_searched(page, h)[0]
 
-    Who suggests pages: the author (links and references next to the highlight), Claude's web search,
-    an extra web search if the reader has a key for one (Exa or Brave), and, in a paper, Semantic Scholar.
-    Order: the author's sources, then (in a paper) papers, then by kind of source. Accuracy before
-    popularity: a paper, textbook or encyclopedia goes ahead of a blog whichever engine found it.
-    Nothing is blocked; pages past the limit are simply not read this time."""
+
+def _outside_pages_searched(page: Page, h: Highlight, force_search: bool = False) -> tuple[list[tuple[Page, bool]], bool]:
+    """(pages, whether the web was searched). Each page is (page, cited), best first. We fetch every page ourselves
+    so quotes can be checked.
+
+    Who suggests pages, cheapest first: the author (links and references next to the highlight), the model's own
+    knowledge of the literature (known.py: named sources turned into real addresses), and, in a paper, Semantic
+    Scholar (free). Only when the author and the model's knowledge give fewer than ENOUGH_KNOWN readable pages (or
+    `force_search`) does AHA pay for a web search: Claude's, plus Exa or Brave if the reader has a key.
+    Order: the author's sources, then by kind of source. Accuracy before popularity: a paper, textbook or
+    encyclopedia goes ahead of a blog whichever engine found it. Nothing is blocked; pages past the limit are
+    simply not read this time."""
     here = page.url.split("#", 1)[0]
     cited_urls: list[str] = []
     for c in h.cited:
@@ -156,19 +165,6 @@ def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
         except Exception:  # one engine failing must not lose the others
             return []
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        by_claude = pool.submit(
-            quietly, llm.search_web,
-            "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
-            f"{MAX_OUTSIDE_PAGES} pages most likely to explain it accurately, one per line, best first. Prefer the original "
-            "paper, a textbook, course notes or an encyclopedia over blogs, summaries and popular pages. No other text.",
-            prompt,
-        )
-        by_engine = pool.submit(quietly, sources.web, ask)
-        by_scholar = pool.submit(quietly, sources.semantic_scholar, subject) if h.mode == "paper" else None
-        papers = by_scholar.result() if by_scholar else []
-        others = by_engine.result() + by_claude.result()
-
     def fresh(found: list[tuple[str, str]], taken: list[str]) -> list[tuple[str, str]]:
         out = []
         for u, t in found:
@@ -178,27 +174,74 @@ def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
                 out.append((u, t))
         return out
 
+    def read(urls: list[tuple[str, str, bool]]) -> list[tuple[Page, bool]]:
+        if not urls:
+            return []
+        with ThreadPoolExecutor(max_workers=max(1, len(urls))) as pool:
+            fetched = list(pool.map(lambda u: cache.fetched_page(u, web.fetch_readable), [u for u, _, _ in urls]))
+        out: list[tuple[Page, bool]] = []
+        for (_, found_title, was_cited), (url, title, sections) in zip(urls, fetched):
+            if sections and url not in [p.url for p, _ in out]:
+                out.append((Page.build(url, title or found_title or web.site(url), sections), was_cited))
+        return out
+
+    # 1. free or nearly free: the author's sources, what the model already knows, and (in a paper) Semantic Scholar
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        by_knowledge = pool.submit(quietly, known.named_sources, prompt)
+        by_scholar = pool.submit(quietly, sources.semantic_scholar, subject) if h.mode == "paper" else None
+        named = by_knowledge.result()
+        papers = by_scholar.result() if by_scholar else []
     taken: list[str] = []
+    named = fresh(named, taken)
     papers = fresh(papers, taken)[:2]  # Semantic Scholar matches on keywords, so only its top results
-    others = sorted(fresh(others, taken), key=lambda ut: web.kind(ut[0])[1])  # better kinds first; a stable sort
-    searched = (papers + others)[:MAX_OUTSIDE_PAGES]
-    urls = [(u, "", True) for u in cited_urls] + [(u, t, False) for u, t in searched]
-    with ThreadPoolExecutor(max_workers=max(1, len(urls))) as pool:
-        fetched = list(pool.map(web.fetch_readable, [u for u, _, _ in urls]))
-    pages: list[tuple[Page, bool]] = []
-    for (_, found_title, was_cited), (url, title, sections) in zip(urls, fetched):
-        if sections and url not in [p.url for p, _ in pages]:
-            pages.append((Page.build(url, title or found_title or web.site(url), sections), was_cited))
+    known_pages = read([(u, "", True) for u in cited_urls] + [(u, t, False) for u, t in named])
+    pages = known_pages + read([(u, t, False) for u, t in papers])
+
+    # 2. paid: a web search, only when the cheap sources were not enough
+    searched = force_search or len(known_pages) < ENOUGH_KNOWN
+    if searched:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            by_claude = pool.submit(
+                quietly, llm.search_web,
+                "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
+                f"{MAX_OUTSIDE_PAGES} pages most likely to explain it accurately, one per line, best first. Prefer the original "
+                "paper, a textbook, course notes or an encyclopedia over blogs, summaries and popular pages. No other text.",
+                prompt,
+            )
+            by_engine = pool.submit(quietly, sources.web, ask)
+            others = by_engine.result() + by_claude.result()
+        others = sorted(fresh(others, taken), key=lambda ut: web.kind(ut[0])[1])  # better kinds first; a stable sort
+        room = max(0, MAX_OUTSIDE_PAGES - sum(1 for _, c in pages if not c))
+        pages += read([(u, t, False) for u, t in others[:room]])
+    found: list[tuple[Page, bool]] = []
+    for p, c in pages:
+        if p.url not in [q.url for q, _ in found]:
+            found.append((p, c))
+    kept = [pc for pc in found if pc[1]] + [pc for pc in found if not pc[1]][:MAX_OUTSIDE_PAGES]
     # cited by the author first, then by kind of source; the order found breaks ties
-    return sorted(pages, key=lambda pc: (not pc[1], web.kind(pc[0].url)[1]))
+    return sorted(kept, key=lambda pc: (not pc[1], web.kind(pc[0].url)[1])), searched
 
 
 def elsewhere(page: Page, h: Highlight) -> list[Card]:
-    """Quotes from other pages on the web that explain the highlight."""
-    outside = _outside_pages(page, h)
+    """Quotes from other pages on the web that explain the highlight.
+
+    First from the cheap sources only; if they give no quote that explains, once more with a web search."""
+    outside, searched = _outside_pages_searched(page, h)
+    cards = _quotes_from(outside, h)
+    if not cards and not searched:
+        tried = {p.url for p, _ in outside}
+        more, _ = _outside_pages_searched(page, h, force_search=True)
+        cards = _quotes_from([pc for pc in more if pc[0].url not in tried], h)  # pages already read are not paid for twice
+    return cards
+
+
+def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
+    """Checked cards from these pages. Claude reads only each page's passages that match the highlight
+    (excerpt.py); every quote is still checked against the whole page."""
     if not outside:
         return []
-    pointers = llm.cite(_SYSTEM, [(p.title, p.text) for p, _ in outside], _question(h, "these documents"))
+    query = excerpt.query_for(h.text, h.in_context if h.text else "", h.question)
+    pointers = llm.cite(_SYSTEM, [(p.title, excerpt.pick(p, query)) for p, _ in outside], _question(h, "these documents"))
     cards: list[tuple[int, Card]] = []
     seen: set[str] = set()
     for p in pointers:
@@ -257,6 +300,24 @@ def google_answer(page: Page, h: Highlight) -> Card | None:
 
 
 def find(page: Page, h: Highlight) -> Iterator[Card]:
+    """Yield cards as they are ready. The same highlight asked again on the same page comes from the local store
+    (cache.py) and costs nothing; Google's card is never stored (its terms forbid it)."""
+    k = cache.card_key(page.url, h.text, h.prefix, h.suffix, h.question, h.mode)
+    stored = cache.get("cards", k)
+    if stored:
+        for d in stored:
+            yield Card(**d)
+        return
+    made: list[Card] = []
+    for card in _find(page, h):
+        made.append(card)
+        yield card
+    keep = [c.to_dict() for c in made if c.group != "google"]
+    if any(c["group"] in ("page", "elsewhere") for c in keep):  # only a Find that found quotes is worth keeping
+        cache.put("cards", k, keep, cache.CARD_DAYS)
+
+
+def _find(page: Page, h: Highlight) -> Iterator[Card]:
     """Yield cards as they are ready: the quick answer to a typed question, the page's own quotes, then outside ones."""
     with ThreadPoolExecutor(max_workers=4) as pool:
         by_google = pool.submit(google_answer, page, h) if sources.google_enabled() else None

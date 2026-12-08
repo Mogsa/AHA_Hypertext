@@ -19,8 +19,8 @@ import json
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import cache, graph, replay
 from . import find as finder
-from . import graph
 from .text import Page
 
 HOST, PORT = "127.0.0.1", 8765
@@ -145,6 +145,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args()
     print(f"AHA server on http://{HOST}:{args.port}  (Ctrl+C to stop)")
+    if not replay.mode():  # a recorded or replayed run must see every call, not stored answers
+        cache.open()
     ThreadingHTTPServer((HOST, args.port), Handler).serve_forever()
 
 

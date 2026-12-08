@@ -1,0 +1,11 @@
+{
+  "about": "The first hop of each LeJEPA journey in journeys/lejepa.json, plus the Wikipedia one. Same phrases, so the bench and T2 agree.",
+  "highlights": [
+    {"url": "https://arxiv.org/html/2511.08544", "phrase": "isotropic Gaussian"},
+    {"url": "https://arxiv.org/html/2511.08544", "phrase": "representation collapse"},
+    {"url": "https://arxiv.org/html/2511.08544", "phrase": "stop-gradient"},
+    {"url": "https://arxiv.org/html/2511.08544", "phrase": "characteristic function tests"},
+    {"url": "https://arxiv.org/html/2511.08544", "phrase": "linear probes", "question": "why use a linear probe to evaluate?"},
+    {"url": "https://en.wikipedia.org/wiki/Multivariate_normal_distribution", "phrase": "covariance matrix"}
+  ]
+}

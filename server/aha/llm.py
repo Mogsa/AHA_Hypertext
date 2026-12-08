@@ -28,6 +28,9 @@ MODEL = os.environ.get("AHA_MODEL", "claude-sonnet-5-5")
 EFFORT = os.environ.get("AHA_EFFORT", "low")
 # The checker is a different, small model, so the finder does not mark its own work.
 JUDGE_MODEL = os.environ.get("AHA_JUDGE_MODEL", "claude-haiku-5-5")  # set to "off" to skip the check
+# Picking quotes is close to extraction, so a small model does it first (a twentieth of Sonnet's input price);
+# MODEL reads again only when it finds nothing. AHA_QUOTE_MODEL=claude-sonnet-5-5 restores Sonnet-only quoting.
+QUOTE_MODEL = os.environ.get("AHA_QUOTE_MODEL", "claude-haiku-5-5")
 # If the model declines a request, let the API retry on its default fallback.
 _BETAS = ["server-side-fallback-2026-07-01"]
 
@@ -81,7 +84,10 @@ def _create(system: str, content: list | str, max_tokens: int, call: str = "say"
 
 
 def cite(system: str, documents: list[tuple[str, str]], question: str) -> list[Pointer]:
-    """Ask a question over (title, text) documents; return what the model cited."""
+    """Ask a question over (title, text) documents; return what the model cited.
+
+    QUOTE_MODEL answers first; if it cites nothing, MODEL tries once. The documents are marked for prompt
+    caching, so asking again about the same page within a few minutes reads it at a fraction of the price."""
     content: list = [
         {
             "type": "document",
@@ -91,7 +97,22 @@ def cite(system: str, documents: list[tuple[str, str]], question: str) -> list[P
         }
         for title, text in documents
     ]
+    if content:
+        content[-1]["cache_control"] = {"type": "ephemeral"}  # system + documents are the cached prefix; the question follows
     content.append({"type": "text", "text": question})
+    if QUOTE_MODEL and QUOTE_MODEL != MODEL:
+        response = _send(
+            "cite",
+            beta=False,
+            model=QUOTE_MODEL,
+            max_tokens=2000,
+            output_config={"effort": EFFORT},
+            system=system,
+            messages=[{"role": "user", "content": content}],
+        )
+        found = [] if response.stop_reason == "refusal" else pointers_from_blocks(response.content)
+        if found:
+            return found
     response = _create(system, content, max_tokens=2000, call="cite")
     if response.stop_reason == "refusal":
         return []
@@ -158,6 +179,15 @@ def search_web(system: str, prompt: str, max_searches: int = 2) -> list[tuple[st
 def say(system: str, prompt: str, max_tokens: int = 400) -> str:
     """Plain short text, no documents."""
     response = _create(system, prompt, max_tokens=max_tokens)
+    if response.stop_reason == "refusal":
+        return ""
+    return "".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
+
+
+def name_sources(system: str, prompt: str) -> str:
+    """The sources the model already knows for a request, as short lines (see known.py). MODEL, because naming
+    real papers and articles from memory is where a larger model is most reliable."""
+    response = _create(system, prompt, max_tokens=300, call="name")
     if response.stop_reason == "refusal":
         return ""
     return "".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()

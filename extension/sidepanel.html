@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AHA</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <div id="words" class="words empty">Highlight words on the page.</div>
+    <button id="find" disabled>Find <kbd>Alt+A</kbd></button>
+  </header>
+  <p id="status" class="status"></p>
+  <section id="group-page" hidden><h2>In this page</h2><div class="cards"></div></section>
+  <section id="group-elsewhere" hidden><h2>Elsewhere</h2><div class="cards"></div></section>
+  <section id="group-own" hidden><h2>No quote found</h2><div class="cards"></div></section>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

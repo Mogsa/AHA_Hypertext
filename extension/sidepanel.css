@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); --accent: #b7791f; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; gap: 8px; align-items: flex-start; position: sticky; top: 0; background: Canvas; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.words { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.words.empty { font-weight: 400; color: var(--soft); }
+button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+button:hover:not(:disabled) { border-color: currentColor; }
+button:disabled { opacity: .45; cursor: default; }
+kbd { font: 11px ui-monospace, monospace; color: var(--soft); }
+.status { color: var(--soft); min-height: 1.4em; margin: 8px 0; }
+.status.error { color: #c53030; }
+h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin: 16px 0 6px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--accent); font-family: Georgia, serif; font-size: 15px; }
+.pointer { margin: 8px 0 2px; }
+.source { margin: 0 0 8px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+.own-label { font-size: 12px; color: #c53030; margin: 0 0 6px; }
+.actions { display: flex; gap: 6px; }
+.stretch { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); white-space: pre-wrap; font-family: Georgia, serif; max-height: 60vh; overflow: auto; }
+.stretch mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }

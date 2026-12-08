@@ -3,6 +3,20 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: design layer
+
+- Changed: `extension/tokens.css` holds every colour and font family; the
+  panel, map and reader load it first. Stylelint now refuses raw colours and
+  font families elsewhere (content.css excepted: it runs inside other pages).
+  DESIGN.md (10 rules), `browser_test/visual.py` (29 shots + axe-core),
+  baselines for this cloud container in `browser_test/baselines/linux/`, and
+  three read-only reviewer agents in `.claude/agents/`.
+- Verified: the token move changed 0 of 29 shots; a 1 px padding change
+  shows up in 24. axe-core finds nothing serious on the panel or the map.
+- Half done: spacing is not tokenised; off-scale values (6, 10, 14 px) remain.
+  No baselines yet for Morgan's Mac (`darwin`); the first run there reports NEW.
+- Run first: `visual.py` (see CLAUDE.md).
+
 ## 2026-12-08: hooks
 
 - Changed: `.claude/settings.json` with four hooks in `.claude/hooks/`

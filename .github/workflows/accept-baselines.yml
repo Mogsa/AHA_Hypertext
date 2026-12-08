@@ -1,0 +1,40 @@
+# Morgan runs this by hand (Actions > Accept screenshot baselines > Run workflow) to make CI's own
+# screenshot baselines. It shoots the panel on CI's machine and pushes the shots to a new branch;
+# nothing reaches main until Morgan merges that branch's PR. Agents never run it.
+name: Accept screenshot baselines
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Chromium that loads unpacked extensions
+        working-directory: server
+        run: |
+          uv sync --locked
+          uv run --with playwright python -m playwright install --with-deps chromium
+          echo "CHROME=$(uv run --with playwright python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
+      - name: Shoot and accept
+        working-directory: server
+        env:
+          AHA_BASELINE_KEY: ci
+          AHA_UNLOCK: "1"
+        run: uv run --with playwright --with pillow --with axe-playwright-python python ../browser_test/visual.py --accept
+      - name: Push to a new branch
+        run: |
+          branch="baselines/ci-${{ github.run_number }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add browser_test/baselines/ci
+          git commit -m "CI screenshot baselines from run ${{ github.run_number }}"
+          git push origin "$branch"
+          echo "Open a PR from $branch, look at the shots, and merge if they are right." >> "$GITHUB_STEP_SUMMARY"

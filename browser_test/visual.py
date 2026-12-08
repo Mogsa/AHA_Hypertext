@@ -9,7 +9,7 @@ light and dark; the PDF reader once. Shots are compared with the baselines in
 browser_test/baselines/<machine>/ (see KEY) with a small tolerance.
 
   - SAME: within tolerance.            - DIFF: changed; see --out for before, after and diff.
-  - NEW:  no baseline for this machine yet; the shot is in --out.
+  - NEW:  no baseline for this machine yet; the shot is in --out (fails unless --new-ok).
 
 The exit code is 1 on any DIFF or NEW, or on a serious or critical axe-core
 finding. Only Morgan accepts baselines: --accept copies the shots from --out
@@ -113,6 +113,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "aha-visual")
     ap.add_argument("--accept", action="store_true", help="copy this run's shots into the baselines (Morgan only)")
+    ap.add_argument("--new-ok", action="store_true", help="a shot with no baseline yet is reported but does not fail (CI before its baselines exist)")
     args = ap.parse_args()
     if args.accept and os.environ.get("AHA_UNLOCK") != "1":
         sys.exit("Only Morgan accepts baselines: run with AHA_UNLOCK=1 set in your own shell.")
@@ -234,14 +235,14 @@ def main() -> None:
     lines = [f"# Screenshot check ({KEY})", "", "| Shot | Result |", "| --- | --- |"]
     for name in shots:
         verdict = compare(name, out / f"{name}.png", out)
-        failed += verdict != "SAME"
+        failed += verdict.startswith("DIFF") or (verdict == "NEW" and not args.new_ok)
         print(f"{verdict:5} {name}")
         lines.append(f"| {name} | {verdict} |")
     for p in problems:
         print("FAIL ", p)
     lines += ["", *[f"- FAIL {p}" for p in problems]]
     (out / "report.md").write_text("\n".join(lines) + "\n")
-    print(f"\n{failed} of {len(shots)} shots differ or are new; {len(problems)} other problems. Shots and report: {out}")
+    print(f"\n{failed} of {len(shots)} shots fail; {len(problems)} other problems. Shots and report: {out}")
     sys.exit(1 if failed or problems else 0)
 
 

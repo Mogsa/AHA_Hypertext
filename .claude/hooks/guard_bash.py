@@ -40,7 +40,7 @@ for part in re.split(r"&&|\|\||;|\|", command):
             if not inside or where == (root.resolve() if root else None):
                 block(f"Blocked by AHA's hooks: rm -r on {target} is outside this checkout (or is the whole checkout).")
 
-if not unlocked() and ("AHA_UNLOCK" in command or re.search(r"visual\.py.*--accept", command)):
+if not unlocked() and ("AHA_UNLOCK" in command or re.search(r"visual\.py.*--accept", command) or "accept-baselines" in command):
     block("Blocked by AHA's hooks: only Morgan unlocks tests or accepts screenshot baselines. Put the new shots in the PR for him.")
 
 if not unlocked():

@@ -40,6 +40,11 @@ this file. The panel should feel like a calm reading margin, not an app.
 - A changed shot is a design decision. The PR shows before and after, and only
   Morgan accepts new baselines (`AHA_UNLOCK=1 ... visual.py --accept`). Agents
   cannot write to `browser_test/baselines/`.
+- Baselines are per machine (fonts differ): `linux` for cloud agents, `darwin`
+  for Morgan's Mac, `ci` for GitHub Actions. CI's own come from the "Accept
+  screenshot baselines" workflow, which Morgan runs by hand; it pushes them to a
+  branch for him to merge. Until `ci` exists, CI reports its shots as NEW
+  without failing, and still fails on any accessibility finding.
 - The `design-reviewer` agent (`.claude/agents/design-reviewer.md`) compares
   before and after against these rules and comments; it never approves.
 

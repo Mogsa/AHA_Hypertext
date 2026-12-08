@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aha import find, llm, wiki
+from aha import find, llm, web
 from aha.find import Highlight
 from aha.text import Page
 
@@ -13,7 +13,8 @@ PAGE = Page.build("https://example.org/p", "Paper", [
     {"heading": "Method", "id": "m", "text": "SIGReg is a penalty that matches embeddings to an isotropic Gaussian."},
 ])
 H = Highlight("SIGReg", "We regularise with ", " so embeddings stay spread.")
-WIKI = {"Normal distribution": [{"heading": "", "id": "", "text": "A normal distribution is a bell-shaped probability distribution."}]}
+URL = "https://stats.example.edu/normal"
+WEB = {URL: ("Normal distribution", [{"heading": "Definition", "id": "def", "text": "A normal distribution is a bell-shaped probability distribution."}])}
 
 
 def P(note, quote, doc=0):
@@ -29,12 +30,12 @@ def fakes(monkeypatch):
 
     def say(system, prompt, max_tokens=400):
         state.said.append(prompt)
-        return "normal distribution" if "look up" in prompt else "It is a regulariser."
+        return "It is a regulariser."
 
     monkeypatch.setattr(llm, "cite", cite)
     monkeypatch.setattr(llm, "say", say)
-    monkeypatch.setattr(wiki, "search", lambda q, limit=3: list(WIKI))
-    monkeypatch.setattr(wiki, "page_sections", lambda t: WIKI[t])
+    monkeypatch.setattr(llm, "search_web", lambda system, prompt, max_searches=2: [(PAGE.url, "self"), (URL, "found title"), ("https://dead.example.org/x", "dead")])
+    monkeypatch.setattr(web, "fetch", lambda url: WEB.get(url, ("", [])))
     return state
 
 
@@ -55,12 +56,12 @@ def test_the_highlighted_sentence_itself_is_not_offered(fakes):
     assert find.in_page(PAGE, H) == []
 
 
-def test_elsewhere_card_points_to_wikipedia(fakes):
+def test_elsewhere_card_points_to_the_fetched_page_and_section(fakes):
     fakes.outside = [P("background", "A normal distribution is a bell-shaped probability distribution.")]
     cards = find.elsewhere(PAGE, H)
     assert len(cards) == 1 and cards[0].group == "elsewhere"
-    assert cards[0].url == "https://en.wikipedia.org/wiki/Normal_distribution"
-    assert cards[0].source_title == "Wikipedia: Normal distribution"
+    assert cards[0].url == URL + "#def" and cards[0].section == "Definition"
+    assert cards[0].source_title == "stats.example.edu: Normal distribution"
 
 
 def test_elsewhere_drops_quotes_not_in_the_fetched_page(fakes):

@@ -2,7 +2,7 @@
 
 A card is a real quote plus one line saying why to look. Two groups:
   "page"      quotes from the page itself (what this text says)
-  "elsewhere" quotes from outside sources (what backs it up)
+  "elsewhere" quotes from any other page on the web (what backs it up)
 and one fallback, "own": a short answer in AHA's own words, clearly labelled,
 used only when no quote was found anywhere.
 
@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from typing import Iterator
 
-from . import llm, wiki
+from . import llm, web
 from .text import Page, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
@@ -80,28 +80,28 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
     return cards[:MAX_CARDS]
 
 
-def _queries(page: Page, h: Highlight) -> list[str]:
-    reply = llm.say(
-        "You write encyclopedia search queries. Reply with one or two queries, one per line, "
-        "2 to 5 words each, in textbook terms. No other text.",
+def _outside_pages(page: Page, h: Highlight) -> list[Page]:
+    """Search the open web, then fetch the pages ourselves so quotes can be checked."""
+    found = llm.search_web(
+        "You find web pages that explain a term to a reader. Search, then reply with the URLs of up to "
+        f"{MAX_OUTSIDE_PAGES} pages most likely to explain it clearly, one per line, best first. No other text.",
         f"Text title: {page.title!r}\nHighlighted words: {h.text!r}\nPassage: {h.in_context!r}\n\n"
-        "What should the reader look up to understand the highlighted words as used here?",
-        max_tokens=100,
+        "Find pages that explain the highlighted words as used in this passage.",
     )
-    return [q.strip(" -*\"'") for q in reply.splitlines() if q.strip()][:2]
+    here = page.url.split("#", 1)[0]
+    urls = [(u, t) for u, t in found if u.split("#", 1)[0] != here][:MAX_OUTSIDE_PAGES]
+    with ThreadPoolExecutor(max_workers=MAX_OUTSIDE_PAGES) as pool:
+        fetched = list(pool.map(web.fetch, [u for u, _ in urls]))
+    pages = []
+    for (url, found_title), (title, sections) in zip(urls, fetched):
+        if sections:
+            pages.append(Page.build(url, title or found_title or web.site(url), sections))
+    return pages
 
 
 def elsewhere(page: Page, h: Highlight) -> list[Card]:
-    """Quotes from outside sources (Wikipedia, for now) that explain the highlight."""
-    titles: list[str] = []
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for found in pool.map(wiki.search, _queries(page, h)):
-            for t in found:
-                if t not in titles:
-                    titles.append(t)
-        titles = titles[:MAX_OUTSIDE_PAGES]
-        fetched = list(pool.map(wiki.page_sections, titles))
-    outside = [Page.build(wiki.page_url(t), t, s) for t, s in zip(titles, fetched) if s]
+    """Quotes from other pages on the web that explain the highlight."""
+    outside = _outside_pages(page, h)
     if not outside:
         return []
     pointers = llm.cite(_SYSTEM, [(p.title, p.text) for p in outside], _question(h, "these documents"))
@@ -111,15 +111,15 @@ def elsewhere(page: Page, h: Highlight) -> list[Card]:
         if not 0 <= p.doc_index < len(outside):
             continue
         src = outside[p.doc_index]
-        if not contains_quote(p.quote, src.text) or src.title in seen:
-            continue
-        seen.add(src.title)
+        if not contains_quote(p.quote, src.text) or src.url in seen:
+            continue  # not word for word in the page we fetched: never shown
+        seen.add(src.url)
         section = src.section_containing(p.quote) or src.section_at(p.start)
         cards.append(
             Card(
-                "elsewhere", p.quote, p.note, f"Wikipedia: {src.title}",
+                "elsewhere", p.quote, p.note, f"{web.site(src.url)}: {src.title}",
                 section.heading if section else "", section.text if section else "",
-                wiki.page_url(src.title, section.id if section else ""),
+                web.with_fragment(src.url, section.id if section else ""),
             )
         )
     return cards[:MAX_CARDS]

@@ -1,7 +1,8 @@
 """The only place that talks to Claude.
 
-Two calls: `cite` (answers by pointing at exact quotes in documents you pass,
-using the API's citations feature) and `say` (plain short text).
+Three calls: `cite` (answers by pointing at exact quotes in documents you pass,
+using the API's citations feature), `search_web` (the model searches the web and
+we keep the pages it found) and `say` (plain short text).
 """
 
 from __future__ import annotations
@@ -88,6 +89,34 @@ def pointers_from_blocks(blocks) -> list[Pointer]:
             )
         )
     return out
+
+
+def search_web(system: str, prompt: str, max_searches: int = 2) -> list[tuple[str, str]]:
+    """Let the model search the web. Returns (url, title) of the pages found, best first:
+    pages the model names in its reply come first, then the rest in search order."""
+    messages: list = [{"role": "user", "content": prompt}]
+    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": max_searches}]
+    found: dict[str, str] = {}
+    reply = ""
+    for _ in range(4):  # a long search turn can pause; resume it a few times at most
+        response = client().beta.messages.create(
+            model=MODEL, max_tokens=2000, betas=_BETAS, fallbacks="default",
+            output_config={"effort": EFFORT}, system=system, messages=messages, tools=tools,
+        )
+        for block in response.content:
+            kind = getattr(block, "type", None)
+            if kind == "web_search_tool_result" and isinstance(block.content, list):
+                for result in block.content:
+                    url = getattr(result, "url", None)
+                    if url:
+                        found.setdefault(url, getattr(result, "title", "") or "")
+            elif kind == "text":
+                reply += block.text
+        if response.stop_reason != "pause_turn":
+            break
+        messages.append({"role": "assistant", "content": response.content})
+    named = [u for u in found if u in reply]
+    return [(u, found[u]) for u in named + [u for u in found if u not in named]]
 
 
 def say(system: str, prompt: str, max_tokens: int = 400) -> str:

@@ -1,14 +1,22 @@
 // The panel: shows the highlighted words, asks the local server for cards,
 // and draws them as they arrive. Quote first; the model's line is the caption.
+// Go there and Follow save a link, so the map fills in as you move.
 const SERVER = "http://127.0.0.1:8765";
 
 const $ = (id) => document.getElementById(id);
-const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status");
+const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
 const groups = { page: $("group-page"), elsewhere: $("group-elsewhere"), own: $("group-own") };
+const backlinksEl = $("group-backlinks");
 
 let selection = null; // {text, prefix, suffix}
 let tabId = null;     // the tab the selection came from
 let run = 0;          // lets a newer Find cancel the drawing of an older one
+
+// The tab the panel works on. (?tab=<id> pins it: used by the browser test,
+// where the panel is opened as an ordinary tab instead of beside the page.)
+const pinned = Number(new URLSearchParams(location.search).get("tab")) || null;
+const activeTab = async () =>
+  pinned ? chrome.tabs.get(pinned) : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
 
 function setStatus(text, isError = false) {
   statusEl.textContent = text;
@@ -37,6 +45,19 @@ function el(tag, className, text) {
   return node;
 }
 
+async function postJSON(path, body) {
+  const response = await fetch(SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return response.ok ? response.json() : null;
+}
+
+// Save "the reader went from their highlight to this card's quote".
+function saveLink(from, card, page) {
+  if (from == null) return Promise.resolve(null);
+  const url = card.group === "page" ? page.url : card.url;
+  const title = card.group === "page" ? page.title : card.source_title;
+  return postJSON("/api/link", { from, to: { url, title, quote: card.quote, section: card.section }, kind: card.group, pointer: card.pointer }).catch(() => null);
+}
+
 // The section text with the quote marked, for Stretch.
 function stretched(sectionText, quote) {
   const box = el("div", "stretch");
@@ -49,7 +70,8 @@ function stretched(sectionText, quote) {
   return box;
 }
 
-function drawCard(card, fromTab) {
+// ctx = {tab, page, highlight, anchor()}: where this card was asked from.
+function drawCard(card, ctx) {
   const node = el("div", "card");
   if (card.group === "own") {
     node.append(el("p", "own-label", "AHA's own words. No source was found for this, so check it."));
@@ -75,14 +97,21 @@ function drawCard(card, fromTab) {
     if (card.group === "page") {
       const goBtn = el("button", "", "Go there");
       goBtn.onclick = async () => {
-        const reply = await chrome.tabs.sendMessage(fromTab, { type: "go-to", quote: card.quote }).catch(() => null);
+        await saveLink(ctx.anchor(), card, ctx.page);
+        const reply = await chrome.tabs.sendMessage(ctx.tab, { type: "go-to", quote: card.quote }).catch(() => null);
         if (!reply?.found) setStatus("Could not find that passage on the page as it is now.", true);
+        chrome.tabs.sendMessage(ctx.tab, { type: "repaint" }).catch(() => {});
       };
       actions.append(goBtn);
     } else if (card.url) {
-      const openBtn = el("button", "", "Open");
-      openBtn.onclick = () => chrome.tabs.create({ url: card.url });
-      actions.append(openBtn);
+      const followBtn = el("button", "", "Follow");
+      followBtn.onclick = async () => {
+        await saveLink(ctx.anchor(), card, ctx.page);
+        const from = { tabId: ctx.tab, title: ctx.page.title, quote: ctx.highlight.text };
+        const reply = await chrome.runtime.sendMessage({ type: "open-at", url: card.url, quote: card.quote, from });
+        if (reply && !reply.found) setStatus("Opened the page, but could not find the exact passage on it.", true);
+      };
+      actions.append(followBtn);
     }
     node.append(actions);
   }
@@ -93,7 +122,7 @@ function drawCard(card, fromTab) {
 
 async function find() {
   const mine = ++run;
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = await activeTab();
   const useTab = tab?.id;
   if (useTab == null) return;
   clearCards();
@@ -123,6 +152,8 @@ async function find() {
   }
 
   // One JSON object per line, as each card is ready.
+  let anchor = null;
+  const ctx = { tab: useTab, page, highlight, anchor: () => anchor };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "", count = 0;
@@ -135,7 +166,8 @@ async function find() {
     for (const text of lines) {
       if (!text.trim()) continue;
       const message = JSON.parse(text);
-      if (message.card) { drawCard(message.card, useTab); count++; setStatus("Looking for more…"); }
+      if (message.anchor != null) { anchor = message.anchor; chrome.tabs.sendMessage(useTab, { type: "repaint" }).catch(() => {}); }
+      else if (message.card) { drawCard(message.card, ctx); count++; setStatus("Looking for more…"); }
       else if (message.error) return setStatus(message.error, true);
       else if (message.done) return setStatus(count ? "" : "Nothing found.");
     }
@@ -143,9 +175,50 @@ async function find() {
   }
 }
 
+// ---- Back bar and backlinks: where this tab was reached from ---------------
+async function refreshTrail() {
+  const tab = await activeTab();
+  backBtn.hidden = true;
+  backlinksEl.hidden = true;
+  if (!tab) return;
+  const key = `origin:${tab.id}`;
+  const origin = (await chrome.storage.session.get(key))[key];
+  if (origin) {
+    backBtn.textContent = `← Back to: ${origin.title || "where you were"}`;
+    backBtn.hidden = false;
+    backBtn.onclick = async () => {
+      const there = await chrome.tabs.update(origin.tabId, { active: true }).catch(() => null);
+      if (!there) return setStatus("That tab was closed.", true);
+      chrome.windows.update(there.windowId, { focused: true }).catch(() => {});
+      chrome.tabs.sendMessage(origin.tabId, { type: "go-to", quote: origin.quote }).catch(() => {});
+    };
+  }
+  const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: tab.url || "" }).catch(() => null);
+  const list = backlinksEl.querySelector(".cards");
+  list.replaceChildren();
+  for (const link of saved?.backlinks || []) {
+    const node = el("div", "card backlink");
+    node.append(el("blockquote", "quote", link.to_quote));
+    node.append(el("p", "source", `from “${link.from_quote}” in ${link.from_title || link.from_url}`));
+    node.onclick = () => chrome.runtime.sendMessage({ type: "open-at", url: link.from_url, quote: link.from_quote });
+    list.append(node);
+  }
+  backlinksEl.hidden = !list.children.length;
+}
+
+chrome.tabs.onActivated.addListener(refreshTrail);
+chrome.tabs.onUpdated.addListener((_id, change) => { if (change.status === "complete") refreshTrail(); });
+refreshTrail();
+
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message.type === "selection" && sender.tab) showSelection(message.selection, sender.tab.id);
   else if (message.type === "find-command") find();
 });
 findBtn.addEventListener("click", find);
+$("map").addEventListener("click", async () => {
+  const url = chrome.runtime.getURL("map.html");
+  const [open] = await chrome.tabs.query({ url });
+  if (open) chrome.tabs.update(open.id, { active: true }).then(() => chrome.tabs.reload(open.id));
+  else chrome.tabs.create({ url });
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && !findBtn.disabled) find(); });

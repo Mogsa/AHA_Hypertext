@@ -1,0 +1,151 @@
+"""Drive the real extension in Chrome against a stand-in server (no Claude, no internet).
+
+    cd server && uv run --with playwright python ../browser_test/run.py
+
+It checks the four moves end to end: Find draws quote cards, Stretch unfolds
+the section, Go there flashes the passage, Follow opens the other page at the
+passage and saves a link, Back returns, saved passages are repainted, and the
+map shows both pages and the link.
+"""
+
+import functools
+import http.server
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "server"))
+os.environ["AHA_DB"] = str(Path(tempfile.mkdtemp()) / "graph.sqlite")
+
+from aha.find import Card  # noqa: E402
+from aha.server import Handler  # noqa: E402
+
+PAGES_PORT = 8799
+A = f"http://127.0.0.1:{PAGES_PORT}/a.html"
+B = f"http://127.0.0.1:{PAGES_PORT}/b.html"
+DEFINITION = "SIGReg is a penalty that matches embeddings to an isotropic Gaussian."
+OUTSIDE = "An isotropic Gaussian has the same variance in every direction."
+
+
+def fake_find(page, highlight):
+    section = page.section_containing(DEFINITION)
+    yield Card("page", DEFINITION, "where the paper defines it", page.title, section.heading, section.text, page.url)
+    yield Card("elsewhere", OUTSIDE, "background on the Gaussian part", "127.0.0.1: Page B", "Shape", f"Intro words. {OUTSIDE} More words.", B + "#shape")
+
+
+def serve(handler, port):
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def check(name, ok):
+    print(("PASS  " if ok else "FAIL  ") + name)
+    if not ok:
+        check.failed += 1
+
+
+check.failed = 0
+
+
+def main():
+    Handler.find = staticmethod(fake_find)
+    Handler.log_message = lambda *a: None
+    serve(Handler, 8765)
+    quiet = type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
+    serve(functools.partial(quiet, directory=str(Path(__file__).parent / "pages")), PAGES_PORT)
+
+    ext = str(ROOT / "extension")
+    with sync_playwright() as pw:
+        ctx = pw.chromium.launch_persistent_context(
+            tempfile.mkdtemp(), executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), headless=False,
+            args=["--headless=new", "--no-sandbox", f"--disable-extensions-except={ext}", f"--load-extension={ext}"],
+        )
+        worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+        ext_id = worker.url.split("/")[2]
+
+        page_a = ctx.new_page()
+        page_a.goto(A)
+        tab_a = worker.evaluate("async url => (await chrome.tabs.query({})).find(t => t.url === url).id", A)
+
+        panel = ctx.new_page()
+        panel.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_a}")
+
+        # Highlight "SIGReg" in the first paragraph of page A.
+        page_a.bring_to_front()
+        page_a.evaluate("""() => {
+            const node = document.querySelector('#intro + p').firstChild;
+            const at = node.data.indexOf('SIGReg');
+            const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 6);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""")
+        panel.locator("#words", has_text="SIGReg").wait_for(timeout=5000)
+        check("the panel shows the highlighted words", True)
+
+        panel.click("#find")
+        panel.wait_for_selector("#group-elsewhere .card", timeout=8000)
+        check("Find draws an 'In this page' card with the exact quote", panel.inner_text("#group-page .quote") == DEFINITION)
+        check("Find draws an 'Elsewhere' card with the exact quote", panel.inner_text("#group-elsewhere .quote") == OUTSIDE)
+        check("the quote comes before the model's line", panel.eval_on_selector("#group-page .card", "c => c.firstElementChild.className === 'quote'"))
+
+        panel.click("#group-elsewhere button:text('Stretch')")
+        check("Stretch unfolds the section with the quote marked", panel.inner_text("#group-elsewhere .stretch mark") == OUTSIDE)
+
+        panel.click("#group-page button:text('Go there')")
+        page_a.wait_for_function("CSS.highlights.has('aha-flash')", timeout=5000)
+        flashed = page_a.evaluate("[...CSS.highlights.get('aha-flash')][0].toString()")
+        check("Go there flashes the exact passage on the page", flashed == DEFINITION)
+        page_a.wait_for_function("CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size === 2", timeout=5000)
+        check("the highlight and the passage it led to are underlined as saved", True)
+
+        with ctx.expect_page() as opened:
+            panel.click("#group-elsewhere button:text('Follow')")
+        page_b = opened.value
+        page_b.wait_for_function("CSS.highlights.has('aha-flash')", timeout=10000)
+        check("Follow opens the other page and flashes the passage", page_b.evaluate("[...CSS.highlights.get('aha-flash')][0].toString()") == OUTSIDE)
+        tab_b = worker.evaluate("async url => (await chrome.tabs.query({})).find(t => t.url.startsWith(url)).id", B)
+
+        panel_b = ctx.new_page()
+        panel_b.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_b}")
+        panel_b.wait_for_selector("#back:not([hidden])", timeout=5000)
+        check("the Back bar names the page the reader came from", "Page A" in panel_b.inner_text("#back"))
+        panel_b.wait_for_selector("#group-backlinks .card", timeout=5000)
+        check("the new page lists the link that arrives there", "SIGReg" in panel_b.inner_text("#group-backlinks .source"))
+        panel_b.click("#back")
+        page_a.wait_for_function("CSS.highlights.has('aha-flash') && [...CSS.highlights.get('aha-flash')][0].toString() === 'SIGReg'", timeout=5000)
+        check("Back returns to the words the reader left", True)
+
+        page_b.reload()
+        page_b.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
+        check("a saved passage is underlined again after a reload", True)
+
+        map_page = ctx.new_page()
+        map_page.goto(f"chrome-extension://{ext_id}/map.html")
+        map_page.wait_for_selector(".page", timeout=5000)
+        check("the map shows both pages", map_page.locator(".page").count() == 2)
+        check("the map shows the two followed links", map_page.locator("#lines path").count() == 2)
+        check("the pages sit in separate columns, in the order followed", map_page.locator(".column").count() == 2)
+        map_page.click(f".anchor:text('{DEFINITION[:30]}')")
+        page_a.wait_for_function(f"CSS.highlights.has('aha-flash') && [...CSS.highlights.get('aha-flash')][0].toString() === {DEFINITION!r}", timeout=8000)
+        check("clicking a passage in the map jumps to it on its page", True)
+
+        first = map_page.locator(".anchor.quote").first
+        last = map_page.locator(".anchor.quote").last
+        first.click(modifiers=["Shift"])
+        with map_page.expect_response("**/api/link"):
+            last.click(modifiers=["Shift"])
+        map_page.locator("#lines path.manual").wait_for(state="attached", timeout=5000)
+        check("shift-clicking two passages draws a hand-made link", map_page.locator("#lines path").count() == 3)
+        ctx.close()
+
+    print("\n%d failed" % check.failed)
+    sys.exit(1 if check.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

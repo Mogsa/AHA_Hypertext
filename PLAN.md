@@ -32,14 +32,26 @@ If a feature is not one of these four moves, it is not in AHA. No chat, no threa
 One test throughout: start on the LeJEPA paper and navigate outward across the web.
 
 1. **Highlight on any page** (built): extension, side panel, quote-first cards in two groups, Go there, Stretch.
-2. **Follow**: open the source at the passage, save the two-way link, Back bar, repaint highlights on return.
-3. **The map**: the toggle page, click to jump, draw a link by hand.
-4. **Make it quick**: cards appearing one by one, first card within about 2.5 seconds.
+2. **Follow** (built): open the source at the passage, save the two-way link, Back bar, repaint saved passages on return.
+3. **The map** (built): pages, passages and links; click to jump; shift-click two passages to link them.
+4. **Make it quick** (not started): cards appearing one by one, first card within about 2.5 seconds.
+
+Built means it passes the browser test with stand-ins. Nothing has run against the real Claude API or the real web yet.
 
 Later, only if the toy earns it: sharing a trail as a small verifiable file; pages that react to what is already in the map.
+
+## Assumptions
+
+1. A real quote with a one-line pointer helps more than a generated explanation.
+2. A page often explains its own words somewhere else in its text.
+3. Web search finds pages good enough to quote. There is no site list, so each card names its site and the reader judges.
+4. Most pages can be fetched and read as text. Paywalled and script-heavy pages fail.
+5. Exact-match checking stops invented quotes. It does not stop a real quote that misses the point.
+6. Four moves are enough, with no chat.
+7. Sending each page's text to the Claude API is acceptable.
 
 ## Open choices
 
 - The map records pages with a highlight or a followed link, not the whole browser history.
-- Outside sources start as Wikipedia only; which hosts to add is undecided.
 - Whether to use AHA on pages behind a login (their text is sent to the model).
+- A typed question without a highlight, and PDFs, are not built.

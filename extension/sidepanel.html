@@ -6,14 +6,17 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
+  <button id="back" class="back" hidden></button>
   <header>
     <div id="words" class="words empty">Highlight words on the page.</div>
     <button id="find" disabled>Find <kbd>Alt+A</kbd></button>
+    <button id="map" title="Show everything you have highlighted and followed">Map</button>
   </header>
   <p id="status" class="status"></p>
   <section id="group-page" hidden><h2>In this page</h2><div class="cards"></div></section>
   <section id="group-elsewhere" hidden><h2>Elsewhere</h2><div class="cards"></div></section>
   <section id="group-own" hidden><h2>No quote found</h2><div class="cards"></div></section>
+  <section id="group-backlinks" hidden><h2>Links that arrive here</h2><div class="cards"></div></section>
   <script src="sidepanel.js"></script>
 </body>
 </html>

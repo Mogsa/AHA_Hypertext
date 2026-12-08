@@ -19,3 +19,6 @@ h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: v
 .actions { display: flex; gap: 6px; }
 .stretch { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); white-space: pre-wrap; font-family: Georgia, serif; max-height: 60vh; overflow: auto; }
 .stretch mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }
+.back { display: block; width: 100%; text-align: left; margin-bottom: 8px; border-style: dashed; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backlink { cursor: pointer; }
+.backlink:hover { border-color: currentColor; }

@@ -3,17 +3,24 @@
     uv run python -m aha.server            # http://127.0.0.1:8765
 
 POST /api/find  {url, title, sections:[{heading,id,text}], highlight:{text,prefix,suffix}}
-  -> one JSON object per line as each card is ready, then {"done": true}
-GET  /api/health -> {"ok": true}
+  -> one JSON object per line: {"anchor": id} for the saved highlight, then a
+     {"card": ...} as each is ready, then {"done": true}
+POST /api/link  {from: anchor id, to: anchor id | {url, title, quote, section}, kind, pointer}
+  -> {"edge": id, "to": anchor id}     (saves a link the reader followed or drew)
+GET  /api/graph            -> everything, for the map
+GET  /api/graph?url=...    -> what is saved on one page
+GET  /api/health           -> {"ok": true}
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import find as finder
+from . import graph
 from .text import Page
 
 HOST, PORT = "127.0.0.1", 8765
@@ -44,19 +51,46 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        if self.path == "/api/health":
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path == "/api/health":
             self._json(200, {"ok": True})
+        elif parts.path == "/api/graph":
+            url = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
+            self._json(200, graph.for_page(url) if url else graph.everything())
         else:
             self._json(404, {"error": "not found"})
 
+    def _body(self) -> dict | None:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= MAX_BODY:
+            self._json(413, {"error": "body too large or empty"})
+            return None
+        return json.loads(self.rfile.read(length))
+
+    def _link(self) -> None:
+        try:
+            data = self._body()
+            if data is None:
+                return
+            to = data["to"]
+            if isinstance(to, dict):
+                to = graph.save_anchor(to["url"], to["quote"], to.get("title", ""), to.get("section", ""), kind="quote")
+            edge = graph.save_edge(int(data["from"]), int(to), data.get("kind", "manual"), data.get("pointer", ""))
+        except (KeyError, ValueError, TypeError):
+            return self._json(400, {"error": "expected {from, to, kind}"})
+        if edge is None:
+            return self._json(400, {"error": "unknown passage, or a passage linked to itself"})
+        self._json(200, {"edge": edge, "to": to})
+
     def do_POST(self) -> None:
+        if self.path == "/api/link":
+            return self._link()
         if self.path != "/api/find":
             return self._json(404, {"error": "not found"})
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_BODY:
-                return self._json(413, {"error": "page too large or empty"})
-            data = json.loads(self.rfile.read(length))
+            data = self._body()
+            if data is None:
+                return
             h = data["highlight"]
             highlight = finder.Highlight(h["text"].strip(), h.get("prefix", ""), h.get("suffix", ""))
             page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
@@ -76,6 +110,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
+            section = page.section_containing(highlight.text)
+            line({"anchor": graph.save_anchor(
+                page.url, highlight.text, page.title, section.heading if section else "", highlight.prefix, highlight.suffix,
+            )})
             for card in self.find(page, highlight):
                 line({"card": card.to_dict()})
             line({"done": True})

@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); --accent: #b7791f; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+header { padding: 14px 20px 0; }
+h1 { font-size: 18px; margin: 0; }
+#hint { margin: 4px 0 0; color: var(--soft); }
+#hint.error { color: #c53030; }
+#canvas { position: relative; display: flex; align-items: flex-start; gap: 90px; padding: 24px 20px 60px; min-width: max-content; }
+#lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+#lines path { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: .65; }
+#lines path.manual { stroke-dasharray: 5 4; }
+.column { display: flex; flex-direction: column; gap: 18px; }
+.page { width: 290px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; position: relative; z-index: 1; }
+.page h2 { font-size: 13px; margin: 0; padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
+.page h2 small { display: block; font-weight: 400; color: var(--soft); }
+.anchor { padding: 6px 10px; cursor: pointer; border-left: 3px solid transparent; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.anchor.highlight { font-weight: 600; }
+.anchor.quote { font-family: Georgia, serif; color: var(--soft); }
+.anchor:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.anchor.picked { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.empty { padding: 40px 20px; color: var(--soft); }

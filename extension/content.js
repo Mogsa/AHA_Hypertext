@@ -1,7 +1,8 @@
-// The page layer. Three jobs:
+// The page layer. Four jobs:
 //   1. tell the panel what the reader has highlighted (with a little text around it)
 //   2. hand over the page's text, split into sections by its headings
 //   3. scroll to a quote on the page and flash it
+//   4. underline the passages the reader saved here before
 (() => {
   const BLOCKS = "p, li, blockquote, pre, figcaption, dd, dt, td, th";
   const HEADINGS = "h1, h2, h3, h4, h5, h6";
@@ -91,35 +92,60 @@
     return { text, map };
   }
 
-  function goTo(quote) {
+  // The Range of a quote on this page (null if it is not here).
+  function rangeFor(quote, index = textIndex()) {
     const needle = squash([...quote].map(fold).join(""));
-    if (!needle) return false;
-    const { text, map } = textIndex();
+    if (!needle) return null;
+    const { text, map } = index;
     let at = text.indexOf(needle);
     let length = needle.length;
-    if (at < 0) { // fall back to the quote's opening words
-      length = Math.min(60, needle.length);
-      at = text.indexOf(needle.slice(0, length));
+    for (const size of [80, 40]) { // fall back to the quote's opening words
+      if (at >= 0 || needle.length <= size) break;
+      length = size;
+      at = text.indexOf(needle.slice(0, size));
     }
-    if (at < 0) return false;
+    if (at < 0) return null;
     const [startNode, startOffset] = map[at];
     const [endNode, endOffset] = map[at + length - 1];
     const range = document.createRange();
     range.setStart(startNode, startOffset);
     range.setEnd(endNode, endOffset + 1);
-    startNode.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (window.CSS?.highlights && window.Highlight) {
+    return range;
+  }
+
+  const canPaint = () => Boolean(window.CSS?.highlights && window.Highlight);
+
+  function goTo(quote) {
+    const range = rangeFor(quote);
+    if (!range) return false;
+    range.startContainer.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (canPaint()) {
       CSS.highlights.set("aha-flash", new Highlight(range));
       setTimeout(() => CSS.highlights.delete("aha-flash"), 4000);
     }
     return true;
   }
 
+  // ---- 4. repaint what the reader saved on this page ---------------------
+  async function repaint() {
+    if (!canPaint()) return 0;
+    const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: location.href }).catch(() => null);
+    const index = textIndex();
+    const ranges = (saved?.anchors || []).map((a) => rangeFor(a.quote, index)).filter(Boolean);
+    if (ranges.length) CSS.highlights.set("aha-saved", new Highlight(...ranges));
+    else CSS.highlights.delete("aha-saved");
+    return ranges.length;
+  }
+  repaint();
+
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     if (message.type === "get-page") {
       reply({ url: location.href, title: document.title, sections: pageSections(), selection: currentSelection() });
     } else if (message.type === "go-to") {
       reply({ found: goTo(message.quote) });
+    } else if (message.type === "repaint") {
+      repaint().then((painted) => reply({ painted }));
+      return true; // reply comes later
     }
   });
 })();

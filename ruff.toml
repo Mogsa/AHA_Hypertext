@@ -1,0 +1,22 @@
+# Ruff settings for the whole repo (server, browser tests, tools).
+line-length = 160
+target-version = "py311"
+
+[format]
+# find.py is being changed on another branch right now; format it once that branch has merged,
+# so the two do not collide. Remove this line then.
+exclude = ["server/aha/find.py"]
+
+[lint]
+# Errors, pyflakes, bugbear, import order, modern syntax.
+select = ["E", "F", "W", "B", "I", "UP"]
+# E402: the browser tests put server/ on sys.path before importing aha.
+# E501: long lines are left to the formatter.
+# E731: a one-line lambda is fine.
+ignore = ["E402", "E501", "E731"]
+
+[lint.per-file-ignores]
+# The walk defines small helpers inside its hop loop and calls them right away.
+"browser_test/walk.py" = ["B023"]
+# Same reason as the format exclude above: leave find.py alone until the other branch merges.
+"server/aha/find.py" = ["UP035", "B905"]

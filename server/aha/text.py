@@ -12,10 +12,21 @@ from dataclasses import dataclass, field
 
 _TRANSLATE = str.maketrans(
     {
-        "‘": "'", "’": "'", "‚": "'", "‛": "'",
-        "“": '"', "”": '"', "„": '"',
-        "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-",
-        "­": "", " ": " ",
+        "‘": "'",
+        "’": "'",
+        "‚": "'",
+        "‛": "'",
+        "“": '"',
+        "”": '"',
+        "„": '"',
+        "‐": "-",
+        "‑": "-",
+        "‒": "-",
+        "–": "-",
+        "—": "-",
+        "−": "-",
+        "­": "",
+        " ": " ",
     }
 )
 
@@ -51,7 +62,7 @@ class Page:
     text: str = ""
 
     @classmethod
-    def build(cls, url: str, title: str, sections: list[dict]) -> "Page":
+    def build(cls, url: str, title: str, sections: list[dict]) -> Page:
         out: list[Section] = []
         parts: list[str] = []
         pos = 0

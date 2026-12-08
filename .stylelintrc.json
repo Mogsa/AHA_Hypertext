@@ -1,0 +1,15 @@
+{
+  "ignoreFiles": ["extension/pdfjs/**"],
+  "rules": {
+    "color-no-invalid-hex": true,
+    "declaration-block-no-duplicate-properties": [true, { "ignore": ["consecutive-duplicates-with-different-values"] }],
+    "block-no-empty": true,
+    "no-duplicate-selectors": true,
+    "property-no-unknown": true,
+    "unit-no-unknown": true,
+    "selector-pseudo-class-no-unknown": [true, { "ignorePseudoClasses": ["highlight"] }],
+    "selector-pseudo-element-no-unknown": [true, { "ignorePseudoElements": ["highlight"] }],
+    "function-calc-no-unspaced-operator": true,
+    "string-no-newline": true
+  }
+}

@@ -6,6 +6,10 @@ we keep the pages it found), `say` (plain short text) and `judge` (a second,
 small model checks whether each quote really explains the highlight).
 """
 
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false
+# Response blocks from the SDK are wide unions; this file reads them by duck typing
+# (getattr and type checks), which pyright cannot follow. Types are checked everywhere else.
+
 from __future__ import annotations
 
 import os
@@ -104,8 +108,14 @@ def search_web(system: str, prompt: str, max_searches: int = 2) -> list[tuple[st
     reply = ""
     for _ in range(4):  # a long search turn can pause; resume it a few times at most
         response = client().beta.messages.create(
-            model=MODEL, max_tokens=2000, betas=_BETAS, fallbacks="default",
-            output_config={"effort": EFFORT}, system=system, messages=messages, tools=tools,
+            model=MODEL,
+            max_tokens=2000,
+            betas=_BETAS,
+            fallbacks="default",
+            output_config={"effort": EFFORT},
+            system=system,
+            messages=messages,
+            tools=tools,
         )
         for block in response.content:
             kind = getattr(block, "type", None)
@@ -156,11 +166,16 @@ def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -
                 "no: it is about something else, or only mentions the words.\n"
                 "Reply with one line per quote, like '1: answers'. No other text."
             ),
-            messages=[{"role": "user", "content": (
-                (f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n" if highlight else "")
-                + (f"Reader's question: {question!r}\n" if question else "")
-                + f"\nQuotes:\n{listing}"
-            )}],
+            messages=[
+                {
+                    "role": "user",
+                    "content": (
+                        (f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n" if highlight else "")
+                        + (f"Reader's question: {question!r}\n" if question else "")
+                        + f"\nQuotes:\n{listing}"
+                    ),
+                }
+            ],
         )
         reply = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
     except Exception as problem:  # say so in the server's window, so a check that never runs is noticed

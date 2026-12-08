@@ -80,7 +80,9 @@ async function load() {
     hint.classList.add("error");
     return;
   }
-  canvas.querySelectorAll(".column, .empty").forEach((n) => n.remove());
+  canvas.querySelectorAll(".column, .empty").forEach((n) => {
+    n.remove();
+  });
   if (!graph.pages.length) {
     canvas.append(el("p", "empty", "Nothing here yet. Highlight something on a page and press Find."));
     return drawLines([]);

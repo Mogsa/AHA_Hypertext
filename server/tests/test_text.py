@@ -13,14 +13,18 @@ def test_contains_quote_is_word_for_word():
 
 
 def test_page_sections_and_offsets():
-    page = Page.build("u", "T", [
-        {"heading": "", "id": "", "text": "Opening words."},
-        {"heading": "Method", "id": "m", "text": "We define SIGReg here."},
-        {"heading": "Empty", "id": "e", "text": "  "},
-    ])
+    page = Page.build(
+        "u",
+        "T",
+        [
+            {"heading": "", "id": "", "text": "Opening words."},
+            {"heading": "Method", "id": "m", "text": "We define SIGReg here."},
+            {"heading": "Empty", "id": "e", "text": "  "},
+        ],
+    )
     assert [s.heading for s in page.sections] == ["", "Method"]
     for s in page.sections:
-        assert page.text[s.start:s.end] == s.text
+        assert page.text[s.start : s.end] == s.text
     assert page.section_at(page.text.index("define")).heading == "Method"
     assert page.section_at(page.text.index("Method")).heading == "Method"
     assert page.section_at(0).heading == ""

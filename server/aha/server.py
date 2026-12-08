@@ -94,7 +94,9 @@ class Handler(BaseHTTPRequestHandler):
             h = data.get("highlight") or {}
             question = " ".join(str(data.get("question") or "").split())[:300]
             cited = [{"url": str(c.get("url") or ""), "text": str(c.get("text") or "")} for c in h.get("cited") or [] if isinstance(c, dict)][:12]
-            highlight = finder.Highlight(str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question, "paper" if data.get("mode") == "paper" else "web")
+            highlight = finder.Highlight(
+                str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question, "paper" if data.get("mode") == "paper" else "web"
+            )
             page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
         except (KeyError, ValueError, TypeError, AttributeError):
             return self._json(400, {"error": "expected {url, title, sections, highlight:{text}}"})
@@ -114,9 +116,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if highlight.text:  # a question typed with no highlight has no place on the page to save
                 section = page.section_containing(highlight.text)
-                line({"anchor": graph.save_anchor(
-                    page.url, highlight.text, page.title, section.heading if section else "", highlight.prefix, highlight.suffix,
-                )})
+                line(
+                    {
+                        "anchor": graph.save_anchor(
+                            page.url,
+                            highlight.text,
+                            page.title,
+                            section.heading if section else "",
+                            highlight.prefix,
+                            highlight.suffix,
+                        )
+                    }
+                )
             for card in self.find(page, highlight):
                 line({"card": card.to_dict()})
             line({"done": True})

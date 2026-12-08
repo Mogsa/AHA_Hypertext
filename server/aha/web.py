@@ -7,8 +7,8 @@ checked word for word against the text AHA itself read.
 from __future__ import annotations
 
 import io
-import json
 import ipaddress
+import json
 import re
 import socket
 import urllib.parse
@@ -63,7 +63,7 @@ class _Reader(HTMLParser):
             if tag == "meta" and found.get("name") == "citation_title" and found.get("content"):
                 self.paper_title = found["content"]
             if "data-mw" in found:
-                self._mw_tex = _mw_tex(found["data-mw"]) or self._mw_tex
+                self._mw_tex = _mw_tex(found["data-mw"] or "") or self._mw_tex
             if tag == "math":
                 self._math = {"tex": found.get("alttext") or "", "annotation": False, "glyphs": [], "from_annotation": []}
                 return
@@ -123,11 +123,7 @@ def read_html(html: str) -> tuple[str, list[dict]]:
     reader = _Reader()
     reader.feed(html)
     reader._flush()
-    sections = [
-        {"heading": s["heading"], "id": s["id"], "text": "\n\n".join(s["parts"])}
-        for s in reader.sections
-        if s["parts"]
-    ]
+    sections = [{"heading": s["heading"], "id": s["id"], "text": "\n\n".join(s["parts"])} for s in reader.sections if s["parts"]]
     return " ".join((reader.paper_title or reader.title).split()), sections
 
 
@@ -222,9 +218,31 @@ def with_fragment(url: str, section_id: str) -> str:
 # Used to label a card and to order cards. Nothing is ever blocked: a page of
 # an unknown kind is shown last, with its site named.
 _KINDS = [
-    ("paper", 1, ("arxiv.org", "doi.org", "openreview.net", "aclanthology.org", "mlr.press", "neurips.cc", "jmlr.org",
-                  "acm.org", "ieee.org", "springer.com", "nature.com", "science.org", "sciencedirect.com", "wiley.com",
-                  "semanticscholar.org", "ncbi.nlm.nih.gov", "biorxiv.org", "ssrn.com", "jstor.org")),
+    (
+        "paper",
+        1,
+        (
+            "arxiv.org",
+            "doi.org",
+            "openreview.net",
+            "aclanthology.org",
+            "mlr.press",
+            "neurips.cc",
+            "jmlr.org",
+            "acm.org",
+            "ieee.org",
+            "springer.com",
+            "nature.com",
+            "science.org",
+            "sciencedirect.com",
+            "wiley.com",
+            "semanticscholar.org",
+            "ncbi.nlm.nih.gov",
+            "biorxiv.org",
+            "ssrn.com",
+            "jstor.org",
+        ),
+    ),
     ("encyclopedia", 1, ("wikipedia.org", "britannica.com", "plato.stanford.edu", "scholarpedia.org", "encyclopediaofmath.org")),
     ("documentation", 1, ("readthedocs.io", "developer.mozilla.org", "docs.python.org", "pytorch.org", "numpy.org", "scipy.org")),
     ("question and answer site", 2, ("stackexchange.com", "stackoverflow.com", "mathoverflow.net")),

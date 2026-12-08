@@ -108,6 +108,8 @@ def google(prompt: str) -> dict | None:
         {"contents": [{"parts": [{"text": prompt}]}], "tools": [{"google_search": {}}]},
         timeout=25,
     )
+    if not found:
+        return None
     try:
         candidate = found["candidates"][0]
         text = "".join(part.get("text", "") for part in candidate["content"]["parts"])

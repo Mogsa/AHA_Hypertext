@@ -218,3 +218,24 @@ def test_a_long_title_is_cut_before_it_reaches_the_api(monkeypatch):
     monkeypatch.setattr(llm, "_send", lambda call, beta=True, **r: sent.append(r) or _response(r["model"], [("n", "q")]))
     llm.cite("sys", [("Figure 1. " + "A very long caption. " * 60, "text")], "q?")
     assert len(sent[0]["messages"][0]["content"][0]["title"]) <= 500
+
+
+def test_a_note_that_only_repeats_the_quote_is_replaced_by_the_line_before_it():
+    cit = SimpleNamespace(cited_text="The covariance term pushes entries to zero.", document_index=0, start_char_index=3)
+    blocks = [
+        SimpleNamespace(type="text", text="Why off-diagonal terms vanish: ", citations=None),
+        SimpleNamespace(type="text", text="The covariance term pushes entries to zero.", citations=[cit]),
+        SimpleNamespace(type="text", text="Second place, ", citations=None),
+        SimpleNamespace(type="text", text="where it is defined", citations=[cit]),
+    ]
+    assert [p.note for p in llm.pointers_from_blocks(blocks)] == ["Why off-diagonal terms vanish", "where it is defined"]
+
+
+def test_a_caption_long_title_is_shortened_on_the_card(fakes, monkeypatch):
+    caption = "Figure 1. LeJEPA overview. " + "Training loss correlates with probe accuracy. " * 20
+    page = Page.build(
+        PAGE.url, caption, [{"heading": "M", "id": "m", "text": "We regularise with SIGReg so embeddings stay spread. SIGReg is a penalty on embeddings."}]
+    )
+    monkeypatch.setattr(llm, "cite", lambda system, documents, question: [P("where", "SIGReg is a penalty on embeddings.")])
+    cards = find.in_page(page, H)
+    assert cards and len(cards[0].source_title) <= 120

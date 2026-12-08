@@ -112,7 +112,7 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
             continue  # the reader is already looking at it
         section = page.section_containing(p.quote) or page.section_at(p.start)
         cards.append(
-            Card("page", p.quote, p.note, page.title, section.heading if section else "", section.text if section else "", page.url)
+            Card("page", p.quote, p.note, _short(page.title), section.heading if section else "", section.text if section else "", page.url)
         )
     return checked(h, cards)[:MAX_CARDS]
 
@@ -127,6 +127,12 @@ def checked(h: Highlight, cards: list[Card]) -> list[Card]:
 
 
 _ARXIV_ID = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})", re.IGNORECASE)
+
+
+def _short(title: str, limit: int = 120) -> str:
+    """A title fit for a card: some pages' titles are whole figure captions (arXiv HTML)."""
+    title = " ".join(title.split())
+    return title if len(title) <= limit else title[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 def _same_paper(url: str) -> str:
@@ -266,7 +272,7 @@ def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
         cards.append((
             p.doc_index,  # the documents are already in best-first order
             Card(
-                "elsewhere", p.quote, p.note, f"{web.site(src.url)}: {src.title}",
+                "elsewhere", p.quote, p.note, f"{web.site(src.url)}: {_short(src.title)}",
                 section.heading if section else "", section.text if section else "",
                 web.with_fragment(src.url, section.id if section else ""),
                 source_kind=web.kind(src.url)[0], cited=was_cited,

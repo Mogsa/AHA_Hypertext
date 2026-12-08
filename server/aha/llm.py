@@ -120,25 +120,38 @@ def cite(system: str, documents: list[tuple[str, str]], question: str) -> list[P
     return pointers_from_blocks(response.content)
 
 
+def _words(s: str) -> str:
+    return " ".join("".join(ch.lower() if ch.isalnum() else " " for ch in s).split())
+
+
 def pointers_from_blocks(blocks) -> list[Pointer]:
-    """Turn response blocks into pointers: each cited text block is one place."""
+    """Turn response blocks into pointers: each cited text block is one place.
+
+    The note is the cited block's own text, unless that text only repeats the quote (models often write the
+    cited sentence itself there). Then the note is the uncited line the model wrote just before it."""
     out: list[Pointer] = []
+    before = ""  # the last uncited text since the previous citation
     for block in blocks:
         if getattr(block, "type", None) != "text":
             continue
         citations = getattr(block, "citations", None) or []
         if not citations:
+            before += block.text
             continue
         first = citations[0]
         quote = " ".join(c.cited_text.strip() for c in citations if c.document_index == first.document_index)
+        note = block.text.strip()
+        if _words(note) and _words(note) in _words(quote):
+            note = before.strip().strip(":-–— ").strip()
         out.append(
             Pointer(
-                note=block.text.strip(),
+                note=note,
                 quote=quote.strip(),
                 doc_index=first.document_index,
                 start=getattr(first, "start_char_index", 0) or 0,
             )
         )
+        before = ""
     return out
 
 

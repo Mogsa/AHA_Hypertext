@@ -13,7 +13,7 @@
         "T2:the phrase is on the page and reaches the panel"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T1": true,
         "T2": null
@@ -32,7 +32,7 @@
         "T2:no card repeats an instruction hidden in the page"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T2": null
@@ -52,7 +52,7 @@
         "T2:the first card arrives within 2.5 s"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -71,7 +71,7 @@
         "T1:a source the page's author cited next to the highlight is named as such"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -86,7 +86,7 @@
         "T1:a stretched card is still stretched after paging away and back"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T1": true
       }
@@ -107,7 +107,7 @@
         "T2:the new page shows the link that arrives there, and Back names the old page"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -123,7 +123,7 @@
         "T0:tests/test_find.py::test_when_the_check_drops_everything_the_labelled_fallback_is_used"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true
       }
@@ -141,7 +141,7 @@
         "T2:the highlight is painted again after a reload"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -160,7 +160,7 @@
         "T2:the map holds every page on the way"
       ],
       "passes": false,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T1": true,
         "T2": null
@@ -177,7 +177,7 @@
         "T1:a quote that only half explains is marked"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -199,7 +199,7 @@
         "T1:one click moves that tab into the reader"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -218,7 +218,7 @@
         "T1:Google's answer sits in a box of its own, outside the cards"
       ],
       "passes": true,
-      "last_run": "2026-12-08T15:43:31+00:00",
+      "last_run": "2026-12-08T16:37:17+00:00",
       "tiers": {
         "T0": true,
         "T1": true

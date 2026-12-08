@@ -3,6 +3,16 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: hooks
+
+- Changed: `.claude/settings.json` with four hooks in `.claude/hooks/`
+  (protect locked files, guard shell commands, lint the edited file, Stop and
+  SubagentStop gate running T0 and T1), `.worktreeinclude`, and
+  `server/tests/test_hooks.py` (7 tests).
+- Not verified: the hooks inside a live Claude Code session. They were run
+  with hand-made hook inputs only.
+- Run first: `cd server && uv run pytest -q tests/test_hooks.py`.
+
 ## 2026-12-08: lint and CI
 
 - Changed: Ruff (lint + format, `ruff.toml` at the root), Pyright basic on

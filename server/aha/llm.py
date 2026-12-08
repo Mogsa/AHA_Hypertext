@@ -134,8 +134,8 @@ def say(system: str, prompt: str, max_tokens: int = 400) -> str:
 FITS = ("answers", "partial", "no")
 
 
-def judge(highlight: str, passage: str, quotes: list[str]) -> list[str]:
-    """For each quote: does it explain the highlighted words? "answers", "partial" or "no".
+def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -> list[str]:
+    """For each quote: does it explain the highlighted words (or answer the typed question)? "answers", "partial" or "no".
 
     Any failure (no reply, odd reply, API error) counts as "answers": the check
     may remove a card, so when the check itself breaks, nothing is removed.
@@ -149,13 +149,18 @@ def judge(highlight: str, passage: str, quotes: list[str]) -> list[str]:
             model=JUDGE_MODEL,
             max_tokens=200,
             system=(
-                "A reader is stuck on some highlighted words. For each numbered quote, decide whether reading it "
-                "would tell the reader what the highlighted words mean as used in the passage.\n"
-                "answers: it defines or explains them.\npartial: it is about them but does not explain them.\n"
-                "no: it is about something else, or only mentions them.\n"
+                "A reader is stuck on some highlighted words, or has asked a question. For each numbered quote, decide "
+                "whether reading it would answer the reader's question if there is one, and otherwise whether it would "
+                "tell the reader what the highlighted words mean as used in the passage.\n"
+                "answers: it answers or explains.\npartial: it is on the subject but does not answer or explain.\n"
+                "no: it is about something else, or only mentions the words.\n"
                 "Reply with one line per quote, like '1: answers'. No other text."
             ),
-            messages=[{"role": "user", "content": f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n\nQuotes:\n{listing}"}],
+            messages=[{"role": "user", "content": (
+                (f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n" if highlight else "")
+                + (f"Reader's question: {question!r}\n" if question else "")
+                + f"\nQuotes:\n{listing}"
+            )}],
         )
         reply = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
     except Exception as problem:  # say so in the server's window, so a check that never runs is noticed

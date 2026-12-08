@@ -6,6 +6,12 @@ A card is a real quote plus one line saying why to look. Two groups:
 and one fallback, "own": a short answer in AHA's own words, clearly labelled,
 used only when no quote was found anywhere.
 
+The reader may also type a question, with or without a highlight. The question
+narrows everything (what is cited, what is searched for, what the check asks),
+and one more card comes first: "answer", a quick reply in AHA's own words,
+labelled as such. The quote cards that follow are how the reader checks it.
+One question, one set of cards: there is no conversation.
+
 Every quote is checked word for word against its source before it is returned.
 
 Trust comes from four things, in this order:
@@ -31,10 +37,10 @@ MAX_OUTSIDE_PAGES = 4  # found by searching
 MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
 
 _SYSTEM = (
-    "You help a reader who is stuck on some words in a text. You point at real passages; "
+    "You help a reader who is stuck on some words in a text, or has a question about it. You point at real passages; "
     "you never explain in your own words. For each place worth reading, write ONE line of at most "
     "15 words saying what to look for there, and cite the sentence or two that explain. "
-    "Fewer places is better than padding. If nothing explains the words, reply exactly NONE."
+    "Fewer places is better than padding. If nothing explains the words or answers the question, reply exactly NONE."
 )
 
 
@@ -46,6 +52,16 @@ class Highlight:
     # What the author linked or cited in the same paragraph: [{"url": ..., "text": ...}].
     # "text" is the link's words or the reference-list entry; "url" may be empty.
     cited: list[dict] = field(default_factory=list)
+    question: str = ""  # typed by the reader; "text" may then be empty
+
+    def describe(self) -> str:
+        """The reader's request, for a prompt."""
+        lines = []
+        if self.text:
+            lines += [f"The reader highlighted: {self.text!r}", f"It appears here (highlight in double brackets): {self.in_context!r}"]
+        if self.question:
+            lines.append(f"The reader's question: {self.question!r}")
+        return "\n".join(lines)
 
     @property
     def in_context(self) -> str:
@@ -54,7 +70,7 @@ class Highlight:
 
 @dataclass
 class Card:
-    group: str  # "page" | "elsewhere" | "own"
+    group: str  # "page" | "elsewhere" | "own" | "answer"
     quote: str  # exact words from the source ("" for group "own")
     pointer: str  # one line by the model
     source_title: str = ""
@@ -70,18 +86,20 @@ class Card:
 
 
 def _question(h: Highlight, where: str) -> str:
-    return (
-        f"The reader highlighted: {h.text!r}\n"
-        f"It appears here (highlight in double brackets): {h.in_context!r}\n\n"
-        f"Find up to {MAX_CARDS} places in {where} that explain what the highlighted words mean "
-        "as used in that passage: a definition, how it works, or an example."
-    )
+    if h.question:
+        goal = "help answer the reader's question" + (" about the highlighted words." if h.text else ".")
+    else:
+        goal = "explain what the highlighted words mean as used in that passage: a definition, how it works, or an example."
+    return f"{h.describe()}\n\nFind up to {MAX_CARDS} places in {where} that {goal}"
 
 
 def in_page(page: Page, h: Highlight) -> list[Card]:
     """Quotes from the page itself that explain the highlight."""
-    question = _question(h, "the document") + " Do not cite the sentence that contains the highlight."
-    own_sentence = sentence_around(page.text, f"{h.prefix}{h.text}{h.suffix}") or sentence_around(page.text, h.text)
+    question = _question(h, "the document")
+    own_sentence = ""
+    if h.text:
+        question += " Do not cite the sentence that contains the highlight."
+        own_sentence = sentence_around(page.text, f"{h.prefix}{h.text}{h.suffix}") or sentence_around(page.text, h.text)
     cards: list[Card] = []
     for p in llm.cite(_SYSTEM, [(page.title or "This page", page.text)], question):
         if not contains_quote(p.quote, page.text):
@@ -97,7 +115,7 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
 
 def checked(h: Highlight, cards: list[Card]) -> list[Card]:
     """Drop quotes the check says do not explain the highlight; put half-answers last."""
-    fits = llm.judge(h.text, h.in_context, [c.quote for c in cards])
+    fits = llm.judge(h.text, h.in_context if h.text else "", [c.quote for c in cards], h.question)
     for card, fit in zip(cards, fits):
         card.fit = fit
     kept = [c for c in cards if c.fit != "no"]
@@ -117,13 +135,13 @@ def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
     works = [" ".join(c.get("text", "").split())[:300] for c in h.cited if c.get("text")][:6]
 
     prompt = (
-        f"Text title: {page.title!r}\nHighlighted words: {h.text!r}\nPassage: {h.in_context!r}\n\n"
-        "Find pages that explain the highlighted words as used in this passage."
+        f"Text title: {page.title!r}\n{h.describe()}\n\n"
+        + ("Find pages that answer the reader's question." if h.question else "Find pages that explain the highlighted words as used in this passage.")
     )
     if works:
         prompt += "\n\nThe author cites these next to the passage. Prefer them, or pages about them, when they explain the words:\n" + "\n".join(f"- {w}" for w in works)
     found = llm.search_web(
-        "You find web pages that explain a term to a reader. Search, then reply with the URLs of up to "
+        "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
         f"{MAX_OUTSIDE_PAGES} pages most likely to explain it clearly, one per line, best first. Prefer the original "
         "paper, a textbook, course notes or an encyclopedia over blogs and summaries. No other text.",
         prompt,
@@ -174,18 +192,40 @@ def own_words(page: Page, h: Highlight) -> Card | None:
     answer = llm.say(
         "Explain in two or three plain sentences what the highlighted words mean as used in the passage. "
         "No preamble.",
-        f"Text title: {page.title!r}\nHighlighted words: {h.text!r}\nPassage: {h.in_context!r}",
+        f"Text title: {page.title!r}\n{h.describe()}",
     )
     return Card("own", "", answer) if answer else None
 
 
+def quick_answer(page: Page, h: Highlight) -> Card | None:
+    """A short reply to a typed question, in AHA's own words. Shown first and labelled; the quotes are the check."""
+    context = f"Text title: {page.title!r}\n{h.describe()}"
+    if not h.text:  # no highlight to anchor the question, so give the start of the page
+        context += f"\n\nThe page begins:\n{page.text[:6000]}"
+    answer = llm.say(
+        "Answer the reader's question in at most three plain sentences, as it applies to the text they are reading. "
+        "If you are not sure, say so in a few words. No preamble.",
+        context,
+    )
+    return Card("answer", "", answer) if answer else None
+
+
 def find(page: Page, h: Highlight) -> Iterator[Card]:
-    """Yield cards as they are ready: the page's own first, then outside ones."""
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    """Yield cards as they are ready: the quick answer to a typed question, the page's own quotes, then outside ones."""
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        quick = pool.submit(quick_answer, page, h) if h.question else None
         inside = pool.submit(in_page, page, h)
         outside = pool.submit(elsewhere, page, h)
         any_card = False
         errors: list[Exception] = []
+        if quick:
+            try:
+                card = quick.result()
+                if card:
+                    any_card = True  # the reader already has own-words text, so no second fallback
+                    yield card
+            except Exception:
+                pass  # the quotes can still come
         for job in (inside, outside):
             try:
                 for card in job.result():

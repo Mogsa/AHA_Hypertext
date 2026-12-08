@@ -104,3 +104,10 @@ words broken by a hyphen at a line end stay broken in quotes.
 What this does not do: it does not tell you the source is right, only what it is and that the words are its own.
 Citations inside a PDF ("[12]") are not followed yet, because a PDF's text carries no links; on arXiv's web
 version they are.
+
+## Asking a question
+
+The panel has one optional line: "Ask a question". Type a question, with or without a highlight, and press Enter.
+The question narrows what is quoted, what is searched for and what the check asks. A quick answer in AHA's own
+words comes first, labelled as such, and the checked quote cards follow it. One question gives one set of cards;
+there is no conversation.

@@ -2,7 +2,7 @@
 
     uv run python -m aha.server            # http://127.0.0.1:8765
 
-POST /api/find  {url, title, sections:[{heading,id,text}], highlight:{text,prefix,suffix,cited:[{url,text}]}}
+POST /api/find  {url, title, sections:[{heading,id,text}], highlight:{text,prefix,suffix,cited:[{url,text}]}, question}  (highlight or question, or both)
   -> one JSON object per line: {"anchor": id} for the saved highlight, then a
      {"card": ...} as each is ready, then {"done": true}
 POST /api/link  {from: anchor id, to: anchor id | {url, title, quote, section}, kind, pointer}
@@ -91,14 +91,15 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
             if data is None:
                 return
-            h = data["highlight"]
+            h = data.get("highlight") or {}
+            question = " ".join(str(data.get("question") or "").split())[:300]
             cited = [{"url": str(c.get("url") or ""), "text": str(c.get("text") or "")} for c in h.get("cited") or [] if isinstance(c, dict)][:12]
-            highlight = finder.Highlight(h["text"].strip(), h.get("prefix", ""), h.get("suffix", ""), cited)
+            highlight = finder.Highlight(str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question)
             page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
         except (KeyError, ValueError, TypeError, AttributeError):
             return self._json(400, {"error": "expected {url, title, sections, highlight:{text}}"})
-        if not highlight.text or not page.text:
-            return self._json(400, {"error": "empty highlight or page"})
+        if not (highlight.text or highlight.question) or not page.text:
+            return self._json(400, {"error": "nothing highlighted or asked, or an empty page"})
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
@@ -111,10 +112,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            section = page.section_containing(highlight.text)
-            line({"anchor": graph.save_anchor(
-                page.url, highlight.text, page.title, section.heading if section else "", highlight.prefix, highlight.suffix,
-            )})
+            if highlight.text:  # a question typed with no highlight has no place on the page to save
+                section = page.section_containing(highlight.text)
+                line({"anchor": graph.save_anchor(
+                    page.url, highlight.text, page.title, section.heading if section else "", highlight.prefix, highlight.suffix,
+                )})
             for card in self.find(page, highlight):
                 line({"card": card.to_dict()})
             line({"done": True})

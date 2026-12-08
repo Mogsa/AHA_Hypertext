@@ -41,7 +41,8 @@ def fakes(monkeypatch):
     state.fits = None  # None: the check passes everything
     state.searched = []
 
-    def judge(highlight, passage, quotes):
+    def judge(highlight, passage, quotes, question=""):
+        state.judged = (highlight, passage, question)
         return state.fits or ["answers"] * len(quotes)
 
     monkeypatch.setattr(llm, "judge", judge)
@@ -156,3 +157,28 @@ def test_kinds_of_source():
     assert web.kind("https://www.cam.ac.uk/x")[0] == "university page"
     assert web.kind("https://randomblog.io/x") == ("web page", 3)
     assert web.kind("https://notarxiv.org/x")[0] == "web page"
+
+
+# ---- the typed question --------------------------------------------------
+
+def test_a_typed_question_gets_a_quick_answer_first_then_quotes(fakes):
+    fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
+    h = Highlight("SIGReg", "We regularise with ", " so.", question="why a Gaussian?")
+    cards = list(find.find(PAGE, h))
+    assert [c.group for c in cards] == ["answer", "page"]
+    assert cards[0].pointer == "It is a regulariser." and cards[0].quote == ""
+    assert "why a Gaussian?" in fakes.said[0] and "why a Gaussian?" in fakes.searched[0]
+    assert fakes.judged[2] == "why a Gaussian?"
+
+
+def test_a_question_with_no_highlight_reads_the_page_and_needs_no_fallback(fakes):
+    h = Highlight("", question="what is SIGReg?")
+    cards = list(find.find(PAGE, h))
+    assert [c.group for c in cards] == ["answer"]  # no quotes found, and no second own-words card
+    assert len(fakes.said) == 1 and "The page begins" in fakes.said[0]
+    assert "highlighted" not in fakes.searched[0].lower()
+
+
+def test_without_a_question_nothing_changes(fakes):
+    fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
+    assert [c.group for c in find.find(PAGE, H)] == ["page"] and fakes.said == []

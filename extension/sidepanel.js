@@ -7,7 +7,8 @@ const $ = (id) => document.getElementById(id);
 const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
 const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
 const backlinksEl = $("group-backlinks"), trailEl = $("trail"), pdfBtn = $("open-pdf");
-const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found" };
+const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found", answer: "Quick answer" };
+const questionEl = $("question");
 
 let selection = null; // {text, prefix, suffix}
 let tabId = null;     // the tab the selection came from
@@ -51,6 +52,7 @@ function setStatus(text, isError = false) {
 }
 
 function showSelection(sel, fromTab) {
+  if (selection && sel.text !== selection.text) questionEl.value = ""; // a question belongs to the words it was asked about
   selection = sel;
   tabId = fromTab;
   wordsEl.textContent = sel.text;
@@ -118,7 +120,11 @@ function drawCard(card, ctx) {
   if (card.group === "elsewhere" && card.url) try { node.dataset.site = new URL(card.url).hostname.replace(/^www\./, ""); } catch {}
   // What kind of source this is. A source the author of this page cited is said so first.
   if (card.group === "elsewhere") node.dataset.kind = card.cited ? "cited by this page" : card.source_kind || "";
-  if (card.group === "own") {
+  if (card.group === "answer") {
+    node.classList.add("own");
+    node.append(el("p", "own-label", "AHA's own words, not a source. The quotes that follow are the check."));
+    node.append(el("p", "pointer", card.pointer));
+  } else if (card.group === "own") {
     node.classList.add("own");
     node.append(el("p", "own-label", "AHA's own words. No source was found for this, so check it."));
     node.append(el("p", "pointer", card.pointer));
@@ -154,7 +160,7 @@ function drawCard(card, ctx) {
       const followBtn = el("button", "", "Follow");
       followBtn.onclick = async () => {
         await saveLink(ctx.anchor(), card, ctx.page);
-        const from = { tabId: ctx.tab, title: ctx.page.title, quote: ctx.highlight.text };
+        const from = { tabId: ctx.tab, title: ctx.page.title, quote: ctx.highlight?.text || "" };
         const reply = await chrome.runtime.sendMessage({ type: "open-at", url: card.url, quote: card.quote, from });
         if (reply && !reply.found) setStatus("Opened the page, but could not find the exact passage on it.", true);
       };
@@ -178,8 +184,10 @@ async function find() {
   if (page?.pdf || (!page && looksLikePdf(tab.url || ""))) return offerPdf(tab);
   if (!page) return setStatus("AHA cannot read this page. Reload it once, or it may be a page Chrome protects (the Web Store, a settings page).", true);
   const highlight = page.selection || (tabId === useTab ? selection : null);
-  if (!highlight) return setStatus("Highlight some words first.");
-  showSelection(highlight, useTab);
+  const question = questionEl.value.trim();
+  if (!highlight && !question) return setStatus("Highlight some words, or type a question.");
+  if (highlight) showSelection(highlight, useTab);
+  questionEl.value = question;
   if (!page.sections.length) return setStatus("No readable text found on this page.", true);
 
   setStatus("Looking for quotes…");
@@ -188,7 +196,7 @@ async function find() {
     response = await fetch(`${SERVER}/api/find`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: page.url, title: page.title, sections: page.sections, highlight }),
+      body: JSON.stringify({ url: page.url, title: page.title, sections: page.sections, highlight, question }),
     });
   } catch {
     return setStatus("The AHA server is not running. Start it with: uv run python -m aha.server", true);
@@ -289,6 +297,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   else if (message.type === "find-command") find();
 });
 findBtn.addEventListener("click", find);
+questionEl.addEventListener("input", () => { findBtn.disabled = !selection && !questionEl.value.trim(); });
 $("map").addEventListener("click", async () => {
   const url = chrome.runtime.getURL("map.html");
   const [open] = await chrome.tabs.query({ url });
@@ -299,6 +308,7 @@ $("prev").addEventListener("click", () => show(shown - 1));
 $("next").addEventListener("click", () => show(shown + 1));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !findBtn.disabled) find();
+  else if (e.target === questionEl) return; // the arrows move the caret while typing
   else if (e.key === "ArrowLeft") show(shown - 1);
   else if (e.key === "ArrowRight") show(shown + 1);
 });

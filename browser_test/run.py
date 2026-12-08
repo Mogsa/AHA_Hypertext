@@ -36,7 +36,9 @@ SEEN = {}  # what the stand-in server was last sent, so the test can look at it
 
 
 def fake_find(page, highlight):
-    SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix)
+    SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix, question=highlight.question)
+    if highlight.question:
+        yield Card("answer", "", "A short answer in AHA's own words.")
     section = page.section_containing(DEFINITION)
     if section is None:
         return
@@ -225,6 +227,19 @@ def main():
         page_d.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
         where = page_d.evaluate("[...CSS.highlights.get('aha-saved')].map(r => r.startContainer.parentElement.id).join()")
         check("a phrase that appears twice is underlined where the reader marked it, not at its first appearance", where == "two")
+
+        # ---- a typed question, with nothing highlighted
+        page_a.evaluate("getSelection().removeAllRanges()")
+        panel_q = ctx.new_page()
+        panel_q.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_a}")
+        check("with nothing highlighted and nothing typed, Find is off", panel_q.is_disabled("#find"))
+        panel_q.fill("#question", "why match a Gaussian?")
+        panel_q.press("#question", "Enter")
+        panel_q.locator("#count", has_text="1 of 3").wait_for(timeout=8000)
+        check("a typed question is sent on its own, with no highlight", SEEN["question"] == "why match a Gaussian?" and SEEN["highlight"] == "")
+        check("the quick answer comes first and is labelled as AHA's own words", panel_q.inner_text("#where").lower() == "quick answer" and "own words" in panel_q.inner_text(".card:not([hidden]) .own-label"))
+        panel_q.click("#next")
+        check("the checked quotes follow it", panel_q.inner_text(".card:not([hidden]) .quote") == DEFINITION)
 
         # ---- maths: a formula is one token of TeX, never loose glyphs
         M = f"http://127.0.0.1:{PAGES_PORT}/m.html"

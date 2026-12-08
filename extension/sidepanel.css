@@ -1,24 +1,38 @@
-:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); --accent: #b7791f; }
+:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 12%, transparent); --soft: color-mix(in srgb, currentColor 55%, transparent); --accent: #b7791f; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, sans-serif; }
-header { display: flex; gap: 8px; align-items: flex-start; position: sticky; top: 0; background: Canvas; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.words { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
-.words.empty { font-weight: 400; color: var(--soft); }
-button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
-button:hover:not(:disabled) { border-color: currentColor; }
-button:disabled { opacity: .45; cursor: default; }
-kbd { font: 11px ui-monospace, monospace; color: var(--soft); }
-.status { color: var(--soft); min-height: 1.4em; margin: 8px 0; }
+body { margin: 0; padding: 14px 16px 44px; font: 13px/1.5 system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { opacity: .35; cursor: default; }
+.plain { color: var(--soft); }
+.plain:hover:not(:disabled), .actions button:hover { color: var(--accent); }
+.primary { padding: 2px 12px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; }
+
+header { display: flex; gap: 10px; align-items: baseline; }
+.words { flex: 1; font-style: italic; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.words.empty { color: var(--soft); font-style: normal; }
+.back { display: block; max-width: 100%; margin-bottom: 10px; color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back:hover { color: var(--accent); }
+.status { color: var(--soft); margin: 6px 0 0; font-size: 12px; }
+.status:empty { display: none; }
 .status.error { color: #c53030; }
-h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin: 16px 0 6px; }
-.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
-.quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--accent); font-family: Georgia, serif; font-size: 15px; }
-.pointer { margin: 8px 0 2px; }
-.source { margin: 0 0 8px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+
+main { margin-top: 18px; }
+.where, summary { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--soft); margin: 0 0 8px; }
+.quote { margin: 0; font: 16px/1.5 Georgia, serif; }
+.pointer { margin: 10px 0 0; color: var(--soft); }
+.source { margin: 4px 0 0; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
 .own-label { font-size: 12px; color: #c53030; margin: 0 0 6px; }
-.actions { display: flex; gap: 6px; }
-.stretch { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); white-space: pre-wrap; font-family: Georgia, serif; max-height: 60vh; overflow: auto; }
-.stretch mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }
-.back { display: block; width: 100%; text-align: left; margin-bottom: 8px; border-style: dashed; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.backlink { cursor: pointer; }
-.backlink:hover { border-color: currentColor; }
+.own .pointer { color: inherit; font-size: 14px; }
+.actions { display: flex; gap: 16px; margin-top: 12px; }
+.actions button { font-weight: 600; }
+.stretch { margin: 14px 0 0; padding-left: 10px; border-left: 2px solid var(--line); white-space: pre-wrap; font: 14px/1.5 Georgia, serif; max-height: 55vh; overflow: auto; }
+.stretch mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; }
+.pager { display: flex; gap: 14px; align-items: center; margin-top: 18px; color: var(--soft); font-size: 12px; }
+.pager button { font-size: 18px; line-height: 1; padding: 0 4px; }
+
+details { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; margin: 0; }
+.backlink { display: block; margin-top: 10px; cursor: pointer; }
+.backlink .quote { font-size: 14px; }
+.backlink:hover .quote { color: var(--accent); }
+footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 16px; background: Canvas; border-top: 1px solid var(--line); font-size: 12px; }

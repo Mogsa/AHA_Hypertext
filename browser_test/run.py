@@ -88,23 +88,32 @@ def main():
         check("the panel shows the highlighted words", True)
 
         panel.click("#find")
-        panel.wait_for_selector("#group-elsewhere .card", timeout=8000)
-        check("Find draws an 'In this page' card with the exact quote", panel.inner_text("#group-page .quote") == DEFINITION)
-        check("Find draws an 'Elsewhere' card with the exact quote", panel.inner_text("#group-elsewhere .quote") == OUTSIDE)
-        check("the quote comes before the model's line", panel.eval_on_selector("#group-page .card", "c => c.firstElementChild.className === 'quote'"))
+        panel.locator("#count", has_text="1 of 2").wait_for(timeout=8000)
+        on_screen = ".card:not([hidden])"
+        check("only one card is on screen at a time", panel.locator(".card:visible").count() == 1)
+        check("the first card is 'In this page' with the exact quote", panel.inner_text("#where") .lower() == "in this page" and panel.inner_text(f"{on_screen} .quote") == DEFINITION)
+        check("the quote comes before the model's line", panel.eval_on_selector(on_screen, "c => c.firstElementChild.className === 'quote'"))
 
-        panel.click("#group-elsewhere button:text('Stretch')")
-        check("Stretch unfolds the section with the quote marked", panel.inner_text("#group-elsewhere .stretch mark") == OUTSIDE)
-
-        panel.click("#group-page button:text('Go there')")
+        panel.click(f"{on_screen} button:text('Go there')")
         page_a.wait_for_function("CSS.highlights.has('aha-flash')", timeout=5000)
         flashed = page_a.evaluate("[...CSS.highlights.get('aha-flash')][0].toString()")
         check("Go there flashes the exact passage on the page", flashed == DEFINITION)
         page_a.wait_for_function("CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size === 2", timeout=5000)
         check("the highlight and the passage it led to are underlined as saved", True)
 
+        panel.click("#next")
+        check("the arrow brings the 'Elsewhere' card with the exact quote", panel.inner_text("#where").lower().startswith("elsewhere") and panel.inner_text(f"{on_screen} .quote") == OUTSIDE)
+        panel.click(f"{on_screen} button:text('Stretch')")
+        check("Stretch unfolds the section with the quote marked", panel.inner_text(f"{on_screen} .stretch mark") == OUTSIDE)
+        if os.environ.get("SHOT"):  # a picture of the panel at side-panel width, to look at
+            panel.set_viewport_size({"width": 380, "height": 640})
+            panel.screenshot(path=os.environ["SHOT"])
+        panel.keyboard.press("ArrowLeft")
+        panel.keyboard.press("ArrowRight")
+        check("a stretched card is still stretched after paging away and back", panel.locator(f"{on_screen} .stretch").count() == 1)
+
         with ctx.expect_page() as opened:
-            panel.click("#group-elsewhere button:text('Follow')")
+            panel.click(f"{on_screen} button:text('Follow')")
         page_b = opened.value
         page_b.wait_for_function("CSS.highlights.has('aha-flash')", timeout=10000)
         check("Follow opens the other page and flashes the passage", page_b.evaluate("[...CSS.highlights.get('aha-flash')][0].toString()") == OUTSIDE)
@@ -114,7 +123,8 @@ def main():
         panel_b.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_b}")
         panel_b.wait_for_selector("#back:not([hidden])", timeout=5000)
         check("the Back bar names the page the reader came from", "Page A" in panel_b.inner_text("#back"))
-        panel_b.wait_for_selector("#group-backlinks .card", timeout=5000)
+        panel_b.locator("#group-backlinks summary", has_text="1 link arrives here").wait_for(timeout=5000)
+        panel_b.click("#group-backlinks summary")
         check("the new page lists the link that arrives there", "SIGReg" in panel_b.inner_text("#group-backlinks .source"))
         panel_b.click("#back")
         page_a.wait_for_function("CSS.highlights.has('aha-flash') && [...CSS.highlights.get('aha-flash')][0].toString() === 'SIGReg'", timeout=5000)

@@ -5,12 +5,14 @@ const SERVER = "http://127.0.0.1:8765";
 
 const $ = (id) => document.getElementById(id);
 const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
-const groups = { page: $("group-page"), elsewhere: $("group-elsewhere"), own: $("group-own") };
+const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
 const backlinksEl = $("group-backlinks");
+const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found" };
 
 let selection = null; // {text, prefix, suffix}
 let tabId = null;     // the tab the selection came from
 let run = 0;          // lets a newer Find cancel the drawing of an older one
+let shown = 0;        // which card is on screen; the rest wait behind the arrows
 
 // The tab the panel works on. (?tab=<id> pins it: used by the browser test,
 // where the panel is opened as an ordinary tab instead of beside the page.)
@@ -32,10 +34,24 @@ function showSelection(sel, fromTab) {
 }
 
 function clearCards() {
-  for (const g of Object.values(groups)) {
-    g.hidden = true;
-    g.querySelector(".cards").replaceChildren();
-  }
+  cardsEl.replaceChildren();
+  viewEl.hidden = true;
+  shown = 0;
+}
+
+// Put card number `index` on screen and hide the others.
+function show(index) {
+  const all = [...cardsEl.children];
+  if (!all.length) return;
+  shown = Math.max(0, Math.min(index, all.length - 1));
+  all.forEach((node, i) => { node.hidden = i !== shown; });
+  const node = all[shown];
+  whereEl.textContent = [WHERE[node.dataset.group], node.dataset.site].filter(Boolean).join(" · ");
+  $("count").textContent = `${shown + 1} of ${all.length}`;
+  $("prev").disabled = shown === 0;
+  $("next").disabled = shown === all.length - 1;
+  pagerEl.hidden = all.length < 2;
+  viewEl.hidden = false;
 }
 
 function el(tag, className, text) {
@@ -73,7 +89,10 @@ function stretched(sectionText, quote) {
 // ctx = {tab, page, highlight, anchor()}: where this card was asked from.
 function drawCard(card, ctx) {
   const node = el("div", "card");
+  node.dataset.group = WHERE[card.group] ? card.group : "elsewhere";
+  if (card.group === "elsewhere" && card.url) try { node.dataset.site = new URL(card.url).hostname.replace(/^www\./, ""); } catch {}
   if (card.group === "own") {
+    node.classList.add("own");
     node.append(el("p", "own-label", "AHA's own words. No source was found for this, so check it."));
     node.append(el("p", "pointer", card.pointer));
   } else {
@@ -115,9 +134,8 @@ function drawCard(card, ctx) {
     }
     node.append(actions);
   }
-  const group = groups[card.group] || groups.elsewhere;
-  group.hidden = false;
-  group.querySelector(".cards").append(node);
+  cardsEl.append(node);
+  show(shown); // stay on the card being read; only the count changes
 }
 
 async function find() {
@@ -184,7 +202,7 @@ async function refreshTrail() {
   const key = `origin:${tab.id}`;
   const origin = (await chrome.storage.session.get(key))[key];
   if (origin) {
-    backBtn.textContent = `← Back to: ${origin.title || "where you were"}`;
+    backBtn.textContent = `← Back to ${origin.title || "where you were"}`;
     backBtn.hidden = false;
     backBtn.onclick = async () => {
       const there = await chrome.tabs.update(origin.tabId, { active: true }).catch(() => null);
@@ -196,8 +214,10 @@ async function refreshTrail() {
   const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: tab.url || "" }).catch(() => null);
   const list = backlinksEl.querySelector(".cards");
   list.replaceChildren();
+  const n = saved?.backlinks?.length || 0;
+  backlinksEl.querySelector("summary").textContent = n === 1 ? "1 link arrives here" : `${n} links arrive here`;
   for (const link of saved?.backlinks || []) {
-    const node = el("div", "card backlink");
+    const node = el("div", "backlink");
     node.append(el("blockquote", "quote", link.to_quote));
     node.append(el("p", "source", `from “${link.from_quote}” in ${link.from_title || link.from_url}`));
     node.onclick = () => chrome.runtime.sendMessage({ type: "open-at", url: link.from_url, quote: link.from_quote });
@@ -221,4 +241,10 @@ $("map").addEventListener("click", async () => {
   if (open) chrome.tabs.update(open.id, { active: true }).then(() => chrome.tabs.reload(open.id));
   else chrome.tabs.create({ url });
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Enter" && !findBtn.disabled) find(); });
+$("prev").addEventListener("click", () => show(shown - 1));
+$("next").addEventListener("click", () => show(shown + 1));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !findBtn.disabled) find();
+  else if (e.key === "ArrowLeft") show(shown - 1);
+  else if (e.key === "ArrowRight") show(shown + 1);
+});

@@ -7,6 +7,7 @@ checked word for word against the text AHA itself read.
 from __future__ import annotations
 
 import io
+import json
 import ipaddress
 import re
 import socket
@@ -31,11 +32,16 @@ class _Reader(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.title = ""
+        self.paper_title = ""  # <meta name="citation_title">: on arXiv the <title> can be a figure caption
         self.sections: list[dict] = [{"heading": "", "id": "", "parts": []}]
         self._skip = 0
         self._buf: list[str] = []
         self._heading_id: str | None = None
         self._in_title = False
+        # A formula is read as one token, $TeX$, the same way the extension reads it
+        # (content.js mathTeX), so a quote with maths in it matches on both sides.
+        self._math: dict | None = None  # {"tex": str, "annotation": bool, "glyphs": [str]} while inside <math>
+        self._mw_tex = ""  # Wikipedia keeps the TeX in a data-mw attribute on or around <math>
 
     def _flush(self) -> None:
         text = " ".join("".join(self._buf).split())
@@ -48,6 +54,19 @@ class _Reader(HTMLParser):
             self.sections[-1]["parts"].append(text)
 
     def handle_starttag(self, tag, attrs):
+        if self._math is not None:
+            if tag == "annotation" and dict(attrs).get("encoding") == "application/x-tex":
+                self._math["annotation"] = True
+            return
+        if not self._skip:
+            found = dict(attrs)
+            if tag == "meta" and found.get("name") == "citation_title" and found.get("content"):
+                self.paper_title = found["content"]
+            if "data-mw" in found:
+                self._mw_tex = _mw_tex(found["data-mw"]) or self._mw_tex
+            if tag == "math":
+                self._math = {"tex": found.get("alttext") or "", "annotation": False, "glyphs": [], "from_annotation": []}
+                return
         if tag in _SKIP:
             self._skip += 1
         elif tag == "title":
@@ -59,6 +78,17 @@ class _Reader(HTMLParser):
             self._flush()
 
     def handle_endtag(self, tag):
+        if self._math is not None:
+            if tag == "annotation":
+                self._math["annotation"] = False
+            elif tag == "math":
+                m, self._math = self._math, None
+                tex = m["tex"] or "".join(m["from_annotation"]) or self._mw_tex or "".join(m["glyphs"])
+                self._mw_tex = ""
+                tex = " ".join(tex.split())
+                if tex:
+                    self._buf.append(f"${tex}$")
+            return
         if tag in _SKIP:
             self._skip = max(0, self._skip - 1)
         elif tag == "title":
@@ -70,10 +100,22 @@ class _Reader(HTMLParser):
             self._flush()
 
     def handle_data(self, data):
+        if self._math is not None:
+            self._math["from_annotation" if self._math["annotation"] else "glyphs"].append(data)
+            return
         if self._in_title:
             self.title += data
         elif not self._skip:
             self._buf.append(data)
+
+
+def _mw_tex(data_mw: str) -> str:
+    """The TeX inside a Wikipedia data-mw attribute ('' if it is about something else)."""
+    try:
+        body = json.loads(data_mw).get("body") or {}
+        return str(body.get("extsrc") or "")
+    except (ValueError, AttributeError):
+        return ""
 
 
 def read_html(html: str) -> tuple[str, list[dict]]:
@@ -86,7 +128,7 @@ def read_html(html: str) -> tuple[str, list[dict]]:
         for s in reader.sections
         if s["parts"]
     ]
-    return " ".join(reader.title.split()), sections
+    return " ".join((reader.paper_title or reader.title).split()), sections
 
 
 def is_public_url(url: str) -> bool:

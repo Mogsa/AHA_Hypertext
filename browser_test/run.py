@@ -32,7 +32,11 @@ DEFINITION = "SIGReg is a penalty that matches embeddings to an isotropic Gaussi
 OUTSIDE = "An isotropic Gaussian has the same variance in every direction."
 
 
+SEEN = {}  # what the stand-in server was last sent, so the test can look at it
+
+
 def fake_find(page, highlight):
+    SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix)
     section = page.section_containing(DEFINITION)
     if section is None:
         return
@@ -221,6 +225,37 @@ def main():
         page_d.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
         where = page_d.evaluate("[...CSS.highlights.get('aha-saved')].map(r => r.startContainer.parentElement.id).join()")
         check("a phrase that appears twice is underlined where the reader marked it, not at its first appearance", where == "two")
+
+        # ---- maths: a formula is one token of TeX, never loose glyphs
+        M = f"http://127.0.0.1:{PAGES_PORT}/m.html"
+        TEX = r"$f_{\bm{\theta}}:\mathbb{R}^{D}\rightarrow\mathbb{R}^{K}$"
+        page_m = ctx.new_page()
+        page_m.goto(M)
+        tab_m = worker.evaluate("async url => (await chrome.tabs.query({})).find(t => t.url === url).id", M)
+        panel_m = ctx.new_page()
+        panel_m.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_m}")
+        page_m.bring_to_front()
+        page_m.evaluate("""() => {
+            const p = document.querySelector('#def');
+            const first = p.firstChild, glyph = document.querySelector('#m1 mi').firstChild;
+            const r = document.createRange();
+            r.setStart(first, first.data.indexOf('mapping'));   // from the word "mapping" ...
+            r.setEnd(glyph, glyph.data.length);                 // ... to the middle of the formula
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""")
+        panel_m.locator("#words", has_text="mathbb").wait_for(timeout=5000)
+        check("a selection that touches a formula takes the whole formula, as TeX", panel_m.inner_text("#words") == "mapping as " + TEX)
+        panel_m.click("#find")
+        page_m.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
+        check("the server is sent the formula as TeX, not one glyph per line", f"We denote the mapping as {TEX} with $K$ the dimension of the embedding." in SEEN["text"] and "𝑓" not in SEEN["text"])
+        check("the words before the highlight are read the same way", SEEN["prefix"].endswith("We denote the ") and SEEN["highlight"] == "mapping as " + TEX)
+        check("the paper's real title is used, not the tab's", SEEN["title"] == "A maths paper")
+        page_m.reload()
+        page_m.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
+        covered = page_m.evaluate("(() => { const r = [...CSS.highlights.get('aha-saved')][0]; return r.toString().startsWith('mapping as') && r.intersectsNode(document.querySelector('#m1')) && !r.intersectsNode(document.querySelector('#m2')); })()")
+        check("a highlight with a formula in it is underlined again after a reload", covered)
+        found = worker.evaluate("([id, q]) => chrome.tabs.sendMessage(id, {type: 'go-to', quote: q}).then(r => r.found)", [tab_m, f"We denote the mapping as {TEX} with $K$ the dimension"])
+        check("a quote with formulas in it can be found and flashed on the page", found and page_m.evaluate("[...CSS.highlights.get('aha-flash')][0].intersectsNode(document.querySelector('#m2'))"))
 
         # ---- PDFs: AHA's own reader ------------------------------------------------
         reader = ctx.new_page()

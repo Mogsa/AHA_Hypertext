@@ -21,24 +21,44 @@
   function currentSelection() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const text = squash(sel.toString());
-    if (!text || text.length > 400) return null;
     const range = sel.getRangeAt(0);
     let block = range.commonAncestorContainer;
     if (block.nodeType !== Node.ELEMENT_NODE) block = block.parentElement;
     block = block?.closest(`${BLOCKS}, ${HEADINGS}, div, section, article`) || document.body;
-    const before = document.createRange();
-    before.setStart(block, 0);
-    before.setEnd(range.startContainer, range.startOffset);
-    const after = document.createRange();
-    after.setStart(range.endContainer, range.endOffset);
-    after.setEnd(block, block.childNodes.length);
-    return {
-      text,
-      cited: citedNear(block),
-      prefix: before.toString().replace(/\s+/g, " ").slice(-CONTEXT),
-      suffix: after.toString().replace(/\s+/g, " ").slice(0, CONTEXT),
-    };
+
+    let text, prefix, suffix;
+    if (block !== document.body && block.querySelector(MATHS)) {
+      // The browser's own text for maths is one glyph per line. Read the block
+      // our way instead, so a formula is one token ($TeX$) and a selection that
+      // touches part of a formula takes the whole of it.
+      const { text: all, map } = textIndex(block);
+      let from = -1, to = -1;
+      for (let i = 0; i < map.length; i++) {
+        const [node, offset, length] = map[i];
+        const inside = offset < 0
+          ? range.intersectsNode(node)
+          : range.comparePoint(node, offset) === 0 && range.comparePoint(node, offset + length) === 0;
+        if (!inside) continue;
+        if (from < 0) from = i;
+        to = i;
+      }
+      if (from < 0) return null;
+      text = all.slice(from, to + 1).trim();
+      prefix = all.slice(0, from).slice(-CONTEXT);
+      suffix = all.slice(to + 1).slice(0, CONTEXT);
+    } else {
+      text = squash(sel.toString());
+      const before = document.createRange();
+      before.setStart(block, 0);
+      before.setEnd(range.startContainer, range.startOffset);
+      const after = document.createRange();
+      after.setStart(range.endContainer, range.endOffset);
+      after.setEnd(block, block.childNodes.length);
+      prefix = before.toString().replace(/\s+/g, " ").slice(-CONTEXT);
+      suffix = after.toString().replace(/\s+/g, " ").slice(0, CONTEXT);
+    }
+    if (!text || text.length > 600) return null;
+    return { text, cited: citedNear(block), prefix, suffix };
   }
 
   // What the author linked or cited in the paragraph the reader is in. These
@@ -75,18 +95,25 @@
   });
 
   // ---- 2. the page's text -----------------------------------------------
+  // An element's words. Where it holds maths, each formula becomes $TeX$.
+  const readable = (el) => (el.querySelector(MATHS) ? textIndex(el).text.trim() : squash(el.innerText || el.textContent || ""));
+
+  // A paper's tab title is not always its title (on arXiv it can be a figure caption).
+  const pageTitle = () =>
+    squash(document.querySelector("meta[name='citation_title']")?.content || document.querySelector("h1.ltx_title_document")?.textContent || "") || document.title;
+
   function pageSections() {
     const root = document.querySelector("article, main, [role='main']") || document.body;
     const sections = [{ heading: "", id: "", parts: [] }];
     for (const el of root.querySelectorAll(`${HEADINGS}, ${BLOCKS}`)) {
       if (el.closest(SKIP)) continue;
       if (el.matches(HEADINGS)) {
-        const heading = squash(el.innerText || el.textContent || "");
+        const heading = readable(el);
         if (heading) sections.push({ heading, id: el.id || el.closest("[id]")?.id || "", parts: [] });
         continue;
       }
       if (el.querySelector(BLOCKS)) continue; // its inner blocks will be read on their own
-      const text = squash(el.innerText || el.textContent || "");
+      const text = readable(el);
       if (text) sections[sections.length - 1].parts.push(text);
     }
     return sections
@@ -103,27 +130,71 @@
     return ch;
   };
 
-  // The page's visible text as one whitespace-collapsed string, with a map
-  // from each character back to its text node and offset.
-  function textIndex() {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  // ---- maths ------------------------------------------------------------
+  // Web pages keep a formula's TeX somewhere next to the drawn glyphs. AHA
+  // reads a formula as one token, $TeX$, never as loose glyphs: that is what a
+  // person would type, what Claude reads well, and it is the same string here
+  // and on the server (web.py does the same for pages it fetches).
+  const MATHS = "math, .katex, mjx-container";
+  const mathRoot = (el) => el?.closest(".katex, mjx-container") || el?.closest("math") || null;
+  function mathTeX(root) {
+    const math = root.matches("math") ? root : root.querySelector("math");
+    let tex = math?.getAttribute("alttext")                                             // arXiv (LaTeXML), Wikipedia
+      || root.querySelector("annotation[encoding='application/x-tex']")?.textContent;  // KaTeX, some MathJax
+    if (!tex) {
+      try { tex = JSON.parse(root.closest("[data-mw]")?.getAttribute("data-mw") || "{}").body?.extsrc; } catch { /* not JSON */ }
+    }
+    return squash(tex || root.getAttribute("aria-label") || math?.textContent || root.textContent || "");
+  }
+
+  // The visible text under `root` as one whitespace-collapsed string, with a
+  // map from each character back to where it is: [text node, offset, length],
+  // or [element, -1, 0] for the characters of a formula's token (or a line break).
+  // Characters are folded as the server folds them (NFKC, plain quotes and dashes).
+  function textIndex(root = document.body) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (n) => {
+        if (n.nodeType === Node.ELEMENT_NODE) {
+          if (n.matches(SKIP) && !n.closest(MATHS)) return NodeFilter.FILTER_REJECT;
+          return n.tagName === "BR" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
     });
     let text = "";
     const map = [];
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const data = node.data;
-      for (let i = 0; i < data.length; i++) {
-        const ch = fold(data[i]);
+    const put = (raw, where) => {
+      for (const part of raw.normalize("NFKC")) {
+        const ch = fold(part);
+        if (ch === "­") continue; // soft hyphen
         if (ch === " " && (text === "" || text.endsWith(" "))) continue;
         text += ch;
-        map.push([node, i]);
+        map.push(where);
+      }
+    };
+    let lastMath = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.ELEMENT_NODE) { put(" ", [node, -1, 0]); continue; } // <br>
+      const formula = mathRoot(node.parentElement);
+      if (formula) {
+        if (formula !== lastMath) {
+          lastMath = formula;
+          const tex = mathTeX(formula);
+          if (tex) put(`$${tex}$`, [formula, -1, 0]);
+        }
+        continue; // the glyphs and the hidden TeX inside a formula are not read again
+      }
+      const data = node.data;
+      for (let i = 0; i < data.length; ) {
+        const ch = String.fromCodePoint(data.codePointAt(i));
+        put(ch, [node, i, ch.length]);
+        i += ch.length;
       }
     }
     return { text, map };
   }
 
-  const folded = (s) => squash([...(s || "")].map(fold).join(""));
+  const folded = (s) => squash([...(s || "").normalize("NFKC")].map(fold).join(""));
 
   // How many characters two strings share, counted from the end (or the start).
   function shared(a, b, fromEnd) {
@@ -178,10 +249,12 @@
     }
     if (at < 0) return null;
     const [startNode, startOffset] = map[at];
-    const [endNode, endOffset] = map[end];
+    const [endNode, endOffset, endLength] = map[end];
     const range = document.createRange();
-    range.setStart(startNode, startOffset);
-    range.setEnd(endNode, endOffset + 1);
+    if (startOffset < 0) range.setStartBefore(startNode); // a formula (or line break): take the whole of it
+    else range.setStart(startNode, startOffset);
+    if (endOffset < 0) range.setEndAfter(endNode);
+    else range.setEnd(endNode, endOffset + endLength);
     return range;
   }
 
@@ -218,7 +291,7 @@
       reply({ pdf: IS_PDF });
     } else if (message.type === "get-page") {
       if (IS_PDF) return reply({ pdf: true, url: DOC_URL });
-      reply({ url: DOC_URL, title: READER?.title || document.title, sections: READER ? READER.sections() : pageSections(), selection: currentSelection() });
+      reply({ url: DOC_URL, title: READER?.title || pageTitle(), sections: READER ? READER.sections() : pageSections(), selection: currentSelection() });
     } else if (message.type === "go-to") {
       reply({ found: goTo(message.quote), pdf: IS_PDF });
     } else if (message.type === "repaint") {

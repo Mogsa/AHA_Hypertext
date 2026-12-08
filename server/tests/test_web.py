@@ -76,3 +76,21 @@ def test_fetch_readable_prefers_the_html_version(monkeypatch):
     monkeypatch.setattr(web, "fetch", lambda url: pages.get(url, ("", [])))
     assert web.fetch_readable("https://arxiv.org/pdf/1234.5678")[0] == "https://ar5iv.labs.arxiv.org/html/1234.5678"
     assert web.fetch_readable("https://example.org/a") == ("https://example.org/a", "", [])
+
+
+MATHS = r"""<html><head><title>1Figure caption. Top-left: junk</title><meta name="citation_title" content="LeJEPA: a paper"></head><body>
+<p>We denote the mapping as <math alttext="f_{\bm{\theta}}:\mathbb{R}^{D}\rightarrow\mathbb{R}^{K}" display="inline"><semantics><mrow><mi>𝑓</mi><mi>𝜽</mi><mo>:</mo></mrow>
+<annotation encoding="application/x-tex">f_{\bm{\theta}}:\mathbb{R}^{D}\rightarrow\mathbb{R}^{K}</annotation></semantics></math> with <math alttext="K"><mi>𝐾</mi></math> the dimension.</p>
+<p>KaTeX style: <span class="katex"><math><semantics><mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span> here.</p>
+<p>Wikipedia style: <span data-mw='{"name":"math","body":{"extsrc":"\\varphi_X(t)"}}'><math><mi>φ</mi></math></span> there.</p>
+</body></html>"""
+
+
+def test_formulas_in_fetched_pages_are_read_as_tex_not_glyphs():
+    title, sections = web.read_html(MATHS)
+    assert title == "LeJEPA: a paper"
+    text = sections[0]["text"]
+    assert r"We denote the mapping as $f_{\bm{\theta}}:\mathbb{R}^{D}\rightarrow\mathbb{R}^{K}$ with $K$ the dimension." in text
+    assert "KaTeX style: $x^2$ here." in text
+    assert r"Wikipedia style: $\varphi_X(t)$ there." in text
+    assert "𝑓" not in text and "𝐾" not in text

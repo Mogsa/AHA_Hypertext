@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AHA",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Reader-made hypertext on any page: highlight, stretch, follow, map.",
   "permissions": [
     "sidePanel",

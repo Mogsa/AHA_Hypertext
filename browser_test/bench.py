@@ -35,9 +35,9 @@ import http.client
 import json
 import os
 import sys
-import urllib.parse
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path

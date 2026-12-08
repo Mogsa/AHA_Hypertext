@@ -3,6 +3,23 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: cutting the cost of a Find
+
+- Changed: `known.py` (model names sources from memory, resolved to real
+  addresses; web search only when fewer than 2 known pages, or when they give no
+  quote), `excerpt.py` (outside pages sent as their best-matching passages, about
+  3,000 tokens each; quotes still checked against the whole page), `cache.py`
+  (local store of fetched pages and finished cards; the server opens it, tests
+  never do; off in record/replay and with AHA_CACHE=off), `llm.cite` (Haiku 5.5
+  first, Sonnet once if Haiku cites nothing; documents marked for prompt
+  caching), `tests/conftest.py` (no test reaches Claude to name sources).
+  `browser_test/bench.py` compares two versions on the same highlights through
+  a token-counting proxy (smoke-tested against a fake Claude API).
+- Not verified: no real Claude run. Cost and quality change unmeasured; the
+  plan's estimate is about 1 to 2 cents per Find on a paper.
+- Run first: the bench on the Mac (top of `browser_test/bench.py`), then
+  `judge.py` on its report.
+
 ## 2026-12-08: T2 on the Mac, cost log
 
 - Changed: `server/aha/usage.py` (one JSON line per Claude call with an

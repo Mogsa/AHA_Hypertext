@@ -1,0 +1,112 @@
+# AHA: rules for agents working in this repo
+
+AHA is reading augmentation in Chrome: a reader highlights words on any page,
+and AHA shows real quotes that explain them, from the page itself and from
+elsewhere, checked word for word. It is a thin Chrome extension (JS, Manifest
+V3) plus a local Python server on 127.0.0.1:8765. It only adds to Chrome.
+
+- What AHA must do: [SPEC.md](SPEC.md) (requirements R1 to R12, and what is out of scope).
+- Which test proves each requirement, and whether it passes: [features.json](features.json).
+- Why, and the history: [PLAN.md](PLAN.md). How to run it: [README.md](README.md).
+- What the last agent did and what to run first: [PROGRESS.md](PROGRESS.md).
+
+## The four moves and the three rules
+
+AHA has four moves: **Highlight**, **Stretch**, **Follow** (with Back) and the
+**Map**. A feature that is not one of these is not in AHA without Morgan's yes.
+
+1. AHA points and never replaces. A quote is shown only if it is word for word
+   in its source. The model adds one line. The only exception is a fallback
+   labelled as AHA's own words when no quote exists.
+2. "In this page" and "Elsewhere" stay separate.
+3. Everything saves itself. No pin button, nothing to organise.
+
+Never loosen the word-for-word check (`server/aha/text.py`). It is also what
+limits damage from instructions hidden in web pages.
+
+## Layout
+
+| Path | What | Lane |
+|---|---|---|
+| `server/aha/` | Python server: `find.py` cards, `text.py` quote check, `llm.py` the only Claude caller, `web.py` fetching, `graph.py` SQLite links, `server.py` HTTP | server |
+| `extension/` | Chrome extension: `content.js` page layer, `sidepanel.*` panel, `background.js`, `map.*`, `reader.*` PDF reader | extension |
+| `server/tests/` | T0 unit tests (pytest, stand-ins, no network) | locked |
+| `browser_test/` | T1 `run.py` (real extension, stand-in server) and T2 `walk.py` (real Claude, real pages) | locked |
+| `tools/verify.py` | Runs T0 and T1 (and reads a T2 report) and writes `passes` in features.json | locked |
+
+## Commands
+
+```bash
+cd server
+uv sync
+uv run pytest -q                                          # T0: unit tests, under 10 s
+uv run --with playwright python ../browser_test/run.py    # T1: real extension in Chrome, about 1 min
+cd .. && python3 tools/verify.py                          # T0 + T1, then updates features.json
+```
+
+The browser test needs a Chrome that still loads unpacked extensions from the
+command line: Chrome for Testing or Playwright's Chromium, set with `CHROME=`.
+Everyday branded Chrome (137 and later) ignores `--load-extension`.
+
+T2 (`browser_test/walk.py`) spends real Claude calls and needs the open web.
+It runs on Morgan's Mac, not in the cloud: the cloud proxy blocks arXiv and
+most outside hosts.
+
+## Never do these
+
+- Never edit or delete a test, a screenshot baseline, `features.json`'s
+  `passes`, or SPEC.md to get green. Fix the code. New tests go in new files.
+- Never write `passes` in features.json by hand. Only `tools/verify.py` does.
+- Never push to `main`, force-push, or rewrite someone else's branch.
+- Never add an extension permission or host permission without Morgan's yes.
+- Never use `alert()`, `confirm()` or `prompt()`. Show messages in the panel.
+- Never commit `server/.env` or any key.
+- Never special-case a test page or the LeJEPA paper in product code.
+
+## How to work
+
+1. Start from fresh main: `git fetch origin main`, branch from `origin/main`,
+   run T0 and T1 before changing anything, so you find the last agent's
+   breakage before adding your own.
+2. One task is one requirement, one branch, one worktree. Open a draft PR
+   within 15 minutes; the open draft PR is the claim. Push after every green
+   commit. Unpushed work older than 30 minutes is a bug.
+3. Stay in your lane (`server/aha/` or `extension/`). At most two builders at
+   once, one per lane. If the server and extension both change (a new card
+   field), land the JSON shape and a contract test first.
+4. Keep PRs small. If main moves, merge main in and run the gates again.
+5. Before you say a task is done, run `python3 tools/verify.py` and paste its
+   summary in the PR. Say what you did not verify, especially anything that
+   only T2 can check (real Claude, real pages, speed, cost).
+6. Update PROGRESS.md at the end of every session: what changed, what is half
+   done, what the next agent should run first.
+
+## When to stop
+
+- The same failure three times: stop, write what you tried in PROGRESS.md,
+  leave the PR as a draft with the failing output, and ask.
+- No green commit in 45 minutes of work: stop and report.
+- 80% of the budget spent: finish the step, push, report.
+- A retry is allowed once for a flaky step. A flaky check is quarantined in a
+  PR with an issue, never deleted.
+
+## Ask Morgan first
+
+Ask, with one recommended answer, before: anything outside the four moves or
+the three rules; any visible change (new screenshot baselines); new
+permissions; a new paid service or a higher budget cap; changing SPEC.md, the
+judge rubric or the gold set; deleting saved data or changing the graph schema
+without a migration; merging to main.
+
+Decide alone: how to build a requirement already in SPEC.md, refactors with no
+visible change and green gates, new tests in new files, patch updates of
+dependencies, fixing code that a test catches, opening and updating your own
+PRs, picking the next unclaimed task.
+
+## Style
+
+- Python 3.11+, managed with `uv`. Short functions, plain names, docstrings
+  that say what and why. One file talks to Claude: `server/aha/llm.py`.
+- Extension code is plain JS with no build step and no framework.
+- Comments, UI text and docs are plain English in full sentences. UI text
+  speaks to the reader, not about the code.

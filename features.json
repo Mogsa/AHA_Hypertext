@@ -1,0 +1,227 @@
+{
+  "_note": "One entry per requirement in SPEC.md. `passes` and `last_run` are written only by tools/verify.py; never edit them by hand. A requirement passes only when every check listed for it passed in its tier's last run. T2 checks run on Morgan's Mac (browser_test/walk.py); until a T2 report is given to verify.py, requirements with T2 checks stay false.",
+  "features": [
+    {
+      "id": "R1",
+      "spec": "SPEC.md#r1",
+      "title": "Highlight reaches the panel",
+      "checks": [
+        "T1:the panel shows the highlighted words",
+        "T1:a selection that touches a formula takes the whole formula, as TeX",
+        "T1:the server is sent the formula as TeX, not one glyph per line",
+        "T1:words highlighted in a PDF reach the panel",
+        "T2:the phrase is on the page and reaches the panel"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T1": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R2",
+      "spec": "SPEC.md#r2",
+      "title": "Quotes are real",
+      "checks": [
+        "T0:tests/test_text.py::test_contains_quote_is_word_for_word",
+        "T0:tests/test_text.py::test_normalise_folds_quotes_dashes_spaces",
+        "T0:tests/test_find.py::test_invented_quote_is_never_shown",
+        "T0:tests/test_find.py::test_elsewhere_drops_quotes_not_in_the_fetched_page",
+        "T2:quote * is word for word on its page"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R3",
+      "spec": "SPEC.md#r3",
+      "title": "Find",
+      "checks": [
+        "T0:tests/test_server.py::test_find_streams_cards_then_done",
+        "T0:tests/test_find.py::test_page_card_has_exact_quote_and_its_section",
+        "T1:only one card is on screen at a time",
+        "T1:the first card is 'In this page' with the exact quote",
+        "T1:the quote comes before the model's line",
+        "T2:Find finished with at least one checked quote",
+        "T2:the first card arrives within 2.5 s"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R4",
+      "spec": "SPEC.md#r4",
+      "title": "Two groups",
+      "checks": [
+        "T0:tests/test_find.py::test_elsewhere_card_points_to_the_fetched_page_and_section",
+        "T0:tests/test_find.py::test_cards_say_what_kind_of_source_they_are",
+        "T0:tests/test_find.py::test_outside_pages_put_cited_first_then_better_kinds_and_block_nothing",
+        "T1:the arrow brings the 'Elsewhere' card with the exact quote",
+        "T1:a source the page's author cited next to the highlight is named as such"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true
+      }
+    },
+    {
+      "id": "R5",
+      "spec": "SPEC.md#r5",
+      "title": "Stretch",
+      "checks": [
+        "T1:Stretch unfolds the section with the quote marked",
+        "T1:a stretched card is still stretched after paging away and back"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T1": true
+      }
+    },
+    {
+      "id": "R6",
+      "spec": "SPEC.md#r6",
+      "title": "Follow and Back",
+      "checks": [
+        "T0:tests/test_server.py::test_follow_saves_a_link_that_shows_in_the_graph_and_as_a_backlink",
+        "T0:tests/test_graph.py::test_edges_are_unique_and_need_real_distinct_anchors",
+        "T1:Go there flashes the exact passage on the page",
+        "T1:Follow opens the other page and flashes the passage",
+        "T1:the Back bar names the page the reader came from",
+        "T1:the new page lists the link that arrives there",
+        "T1:two steps out, the trail names both pages in order",
+        "T2:Follow opens the source and lands on the quote",
+        "T2:the new page shows the link that arrives there, and Back names the old page"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R7",
+      "spec": "SPEC.md#r7",
+      "title": "Labelled fallback",
+      "checks": [
+        "T0:tests/test_find.py::test_own_words_only_when_no_quote_anywhere",
+        "T0:tests/test_find.py::test_when_the_check_drops_everything_the_labelled_fallback_is_used"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true
+      }
+    },
+    {
+      "id": "R8",
+      "spec": "SPEC.md#r8",
+      "title": "Saved passages re-anchor",
+      "checks": [
+        "T0:tests/test_graph.py::test_same_passage_is_saved_once_and_fragments_are_ignored",
+        "T1:a saved passage is underlined again after a reload",
+        "T1:a phrase that appears twice is underlined where the reader marked it, not at its first appearance",
+        "T1:a highlight with a formula in it is underlined again after a reload",
+        "T1:passages saved in a PDF are underlined again after a reload",
+        "T2:the highlight is painted again after a reload"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R9",
+      "spec": "SPEC.md#r9",
+      "title": "Map",
+      "checks": [
+        "T1:the map shows both pages",
+        "T1:the map shows the two followed links",
+        "T1:the pages sit in separate columns, in the order followed",
+        "T1:shift-clicking two passages draws a hand-made link",
+        "T2:the map holds every page on the way"
+      ],
+      "passes": false,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T1": true,
+        "T2": null
+      }
+    },
+    {
+      "id": "R10",
+      "spec": "SPEC.md#r10",
+      "title": "The explains-check",
+      "checks": [
+        "T0:tests/test_find.py::test_a_quote_that_does_not_explain_is_dropped_and_a_half_answer_goes_last",
+        "T0:tests/test_find.py::test_the_check_reads_plain_lines_and_keeps_a_card_when_unsure",
+        "T0:tests/test_find.py::test_a_broken_check_removes_nothing",
+        "T1:a quote that only half explains is marked"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true
+      }
+    },
+    {
+      "id": "R11",
+      "spec": "SPEC.md#r11",
+      "title": "PDFs",
+      "checks": [
+        "T0:tests/test_web.py::test_read_pdf_gives_one_section_per_page",
+        "T0:tests/test_web.py::test_arxiv_pdf_and_abs_urls_point_at_html_versions",
+        "T0:tests/test_web.py::test_fetch_readable_prefers_the_html_version",
+        "T1:the reader opens a PDF and lays its text on the page",
+        "T1:Find reads the PDF's text, and finds a quote that runs over two lines",
+        "T1:Go there flashes the passage in the PDF",
+        "T1:following a link to a PDF opens it in the reader",
+        "T1:on a PDF in Chrome's viewer the panel offers AHA's reader",
+        "T1:one click moves that tab into the reader"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true
+      }
+    },
+    {
+      "id": "R12",
+      "spec": "SPEC.md#r12",
+      "title": "A typed question",
+      "checks": [
+        "T0:tests/test_find.py::test_a_typed_question_gets_a_quick_answer_first_then_quotes",
+        "T0:tests/test_find.py::test_googles_answer_is_one_separate_last_card_and_its_links_are_never_fetched",
+        "T1:a typed question is sent on its own, with no highlight",
+        "T1:the quick answer comes first and is labelled as AHA's own words",
+        "T1:the checked quotes follow it",
+        "T1:Google's answer sits in a box of its own, outside the cards"
+      ],
+      "passes": true,
+      "last_run": "2026-12-08T14:14:18+00:00",
+      "tiers": {
+        "T0": true,
+        "T1": true
+      }
+    }
+  ]
+}

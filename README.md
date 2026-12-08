@@ -71,3 +71,19 @@ Both replace Claude and the web with stand-ins, so they cost nothing.
 - Chrome does not let extensions read its built-in PDF viewer.
 - Each Find sends the page's text to the Claude API.
 - Cards arrive per group, not one by one. Speed has not been measured.
+
+## PDFs
+
+Chrome's built-in PDF viewer gives an extension no text, so AHA cannot work inside it.
+When the tab is a PDF the panel says so and offers one button:
+
+- For an arXiv PDF it opens arXiv's web-page version of the paper (`arxiv.org/html/<id>`, then ar5iv) when there is one.
+- For any other PDF, or an arXiv paper with no web version, it opens the PDF in AHA's own reader
+  (`extension/reader.html`, built on the bundled pdf.js in `extension/pdfjs/`). Highlight, Find, Go there,
+  Follow, saved passages and the map work there as on a web page. Passages are saved under the PDF's own address.
+
+Following a card that points at a PDF opens it in the reader directly. The server reads PDFs it finds on the
+web with `pypdf`, one section per page, and prefers the arXiv web version for arXiv PDFs.
+
+Known limits: PDFs on your disk (`file://`) are not supported yet; scanned PDFs with no text cannot be read;
+words broken by a hyphen at a line end stay broken in quotes.

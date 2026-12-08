@@ -91,9 +91,9 @@ def _outside_pages(page: Page, h: Highlight) -> list[Page]:
     here = page.url.split("#", 1)[0]
     urls = [(u, t) for u, t in found if u.split("#", 1)[0] != here][:MAX_OUTSIDE_PAGES]
     with ThreadPoolExecutor(max_workers=MAX_OUTSIDE_PAGES) as pool:
-        fetched = list(pool.map(web.fetch, [u for u, _ in urls]))
+        fetched = list(pool.map(web.fetch_readable, [u for u, _ in urls]))
     pages = []
-    for (url, found_title), (title, sections) in zip(urls, fetched):
+    for (_, found_title), (url, title, sections) in zip(urls, fetched):
         if sections:
             pages.append(Page.build(url, title or found_title or web.site(url), sections))
     return pages

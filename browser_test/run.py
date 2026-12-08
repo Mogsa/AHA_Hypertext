@@ -34,8 +34,39 @@ OUTSIDE = "An isotropic Gaussian has the same variance in every direction."
 
 def fake_find(page, highlight):
     section = page.section_containing(DEFINITION)
+    if section is None:
+        return
     yield Card("page", DEFINITION, "where the paper defines it", page.title, section.heading, section.text, page.url)
     yield Card("elsewhere", OUTSIDE, "background on the Gaussian part", "127.0.0.1: Page B", "Shape", f"Intro words. {OUTSIDE} More words.", B + "#shape")
+
+
+def make_pdf(path):
+    """A two-page PDF: the definition is split over two lines, as PDFs do."""
+    from reportlab.pdfgen import canvas
+
+    c = canvas.Canvas(str(path))
+    c.setTitle("A small paper")
+    for y, line in [(760, "A small paper about SIGReg."), (730, "SIGReg is a penalty that matches embeddings"), (714, "to an isotropic Gaussian. It is cheap to compute.")]:
+        c.drawString(72, y, line)
+    c.showPage()
+    c.drawString(72, 760, "Second page. " + OUTSIDE)
+    c.showPage()
+    c.save()
+
+
+def until(page, expression, timeout=10.0):
+    """Wait for a JS expression to be true. (Extension pages forbid Playwright's own wait_for_function.)"""
+    import time
+
+    end = time.time() + timeout
+    while time.time() < end:
+        if page.evaluate(expression):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+FLASH = "CSS.highlights.has('aha-flash') ? [...CSS.highlights.get('aha-flash')][0].toString().replace(/\\s+/g, ' ').trim() : ''"
 
 
 def serve(handler, port):
@@ -59,6 +90,9 @@ def main():
     serve(Handler, 8765)
     quiet = type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
     serve(functools.partial(quiet, directory=str(Path(__file__).parent / "pages")), PAGES_PORT)
+
+    make_pdf(Path(__file__).parent / "pages" / "paper.pdf")
+    PDF = f"http://127.0.0.1:{PAGES_PORT}/paper.pdf"
 
     ext = str(ROOT / "extension")
     with sync_playwright() as pw:
@@ -162,6 +196,87 @@ def main():
             last.click(modifiers=["Shift"])
         map_page.locator("#lines path.manual").wait_for(state="attached", timeout=5000)
         check("shift-clicking two passages draws a hand-made link", map_page.locator("#lines path").count() == 3)
+
+        # ---- a phrase that appears twice: the saved words around it pick the right one
+        D = f"http://127.0.0.1:{PAGES_PORT}/d.html"
+        page_d = ctx.new_page()
+        page_d.goto(D)
+        tab_d = worker.evaluate("async url => (await chrome.tabs.query({})).find(t => t.url === url).id", D)
+        panel_d = ctx.new_page()
+        panel_d.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_d}")
+        page_d.bring_to_front()
+        page_d.evaluate("""() => {
+            const node = document.querySelector('#two').firstChild;
+            const at = node.data.indexOf('the loss is small');
+            const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 17);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""")
+        panel_d.locator("#words", has_text="the loss is small").wait_for(timeout=5000)
+        panel_d.click("#find")
+        page_d.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
+        page_d.reload()
+        page_d.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
+        where = page_d.evaluate("[...CSS.highlights.get('aha-saved')].map(r => r.startContainer.parentElement.id).join()")
+        check("a phrase that appears twice is underlined where the reader marked it, not at its first appearance", where == "two")
+
+        # ---- PDFs: AHA's own reader ------------------------------------------------
+        reader = ctx.new_page()
+        reader.goto(f"chrome-extension://{ext_id}/reader.html?file={PDF}")
+        check("the reader opens a PDF and lays its text on the page", until(reader, "document.body.dataset.ready === 'yes' && document.querySelectorAll('.textLayer span').length > 3"))
+        check("the reader shows the PDF's own title", reader.title() == "A small paper")
+        tab_r = worker.evaluate("async () => (await chrome.tabs.query({})).find(t => t.url.includes('reader.html')).id")
+        panel_r = ctx.new_page()
+        panel_r.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_r}")
+        reader.bring_to_front()
+        reader.evaluate("""() => {
+            const span = [...document.querySelectorAll('.textLayer span')].find(s => s.textContent.includes('about SIGReg'));
+            const node = span.firstChild, at = node.data.indexOf('SIGReg');
+            const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 6);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }""")
+        panel_r.locator("#words", has_text="SIGReg").wait_for(timeout=5000)
+        check("words highlighted in a PDF reach the panel", True)
+        panel_r.click("#find")
+        panel_r.locator("#count", has_text="1 of 2").wait_for(timeout=8000)
+        check("Find reads the PDF's text, and finds a quote that runs over two lines", panel_r.inner_text(".card:not([hidden]) .quote") == DEFINITION)
+        check("the card names the PDF page", "Page 1" in panel_r.inner_text(".card:not([hidden]) .source"))
+        panel_r.click(".card:not([hidden]) button:text('Go there')")
+        check("Go there flashes the passage in the PDF", until(reader, f"({FLASH}) === {DEFINITION!r}"))
+        if os.environ.get("SHOT"):
+            reader.screenshot(path=os.environ["SHOT"].replace(".png", "-pdf.png"))
+        reader.reload()
+        check("passages saved in a PDF are underlined again after a reload", until(reader, "CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size === 2"))
+        saved = worker.evaluate("url => fetch('http://127.0.0.1:8765/api/graph?url=' + encodeURIComponent(url)).then(r => r.json()).then(g => g.anchors.length)", PDF)
+        check("they are saved under the PDF's own address, not the reader's", saved == 2)
+
+        reader.close()
+        with ctx.expect_page() as opened:
+            worker.evaluate("a => { openAt(a); }", {"url": PDF + "#page=2", "quote": OUTSIDE, "from": {"tabId": tab_a, "title": "Page A", "quote": "SIGReg"}})
+        followed = opened.value
+        check("following a link to a PDF opens it in the reader", "reader.html?file=" in followed.url)
+        check("and lands on the passage, on its second page", until(followed, f"({FLASH}) === {OUTSIDE!r}", 15))
+
+        # A PDF opened the ordinary way sits in Chrome's viewer; the panel offers the reader.
+        plain = ctx.new_page()
+        plain.goto(PDF)
+        tab_p = worker.evaluate("async url => (await chrome.tabs.query({})).find(t => t.url === url).id", PDF)
+        panel_p = ctx.new_page()
+        panel_p.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_p}")
+        try:
+            panel_p.locator("#open-pdf:not([hidden])").wait_for(timeout=5000)
+            offered = True
+        except Exception:
+            offered = False
+        check("on a PDF in Chrome's viewer the panel offers AHA's reader", offered)
+        if offered:
+            panel_p.click("#open-pdf")
+            moved = False
+            for _ in range(40):
+                if "reader.html?file=" in worker.evaluate("id => chrome.tabs.get(id).then(t => t.url)", tab_p):
+                    moved = True
+                    break
+                plain.wait_for_timeout(250)
+            check("one click moves that tab into the reader", moved)
         ctx.close()
 
     print("\n%d failed" % check.failed)

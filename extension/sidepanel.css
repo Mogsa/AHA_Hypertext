@@ -39,3 +39,4 @@ footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 16px; backg
 .trail { margin-bottom: 4px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
 .trail button:hover { color: var(--accent); }
 .trail .steps { margin-left: 6px; }
+#open-pdf { margin-top: 8px; }

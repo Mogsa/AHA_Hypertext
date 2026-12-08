@@ -3,7 +3,13 @@
 //   2. hand over the page's text, split into sections by its headings
 //   3. scroll to a quote on the page and flash it
 //   4. underline the passages the reader saved here before
+// It runs on web pages as a content script, and inside AHA's own PDF reader
+// (reader.html), which sets window.AHA_READER = {url, tabId, sections()}.
 (() => {
+  const READER = window.AHA_READER || null;
+  const DOC_URL = READER ? READER.url : location.href;
+  // Chrome draws PDFs in its own viewer, which gives a page script no text at all.
+  const IS_PDF = !READER && document.contentType === "application/pdf";
   const BLOCKS = "p, li, blockquote, pre, figcaption, dd, dt, td, th";
   const HEADINGS = "h1, h2, h3, h4, h5, h6";
   const SKIP = "nav, footer, aside, script, style, noscript, template, [hidden], [aria-hidden='true']";
@@ -39,7 +45,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       const selection = currentSelection();
-      if (selection) chrome.runtime.sendMessage({ type: "selection", selection }).catch(() => {});
+      if (selection) chrome.runtime.sendMessage({ type: "selection", selection, tabId: READER?.tabId }).catch(() => {});
     }, 250);
   });
 
@@ -92,21 +98,62 @@
     return { text, map };
   }
 
-  // The Range of a quote on this page (null if it is not here).
-  function rangeFor(quote, index = textIndex()) {
-    const needle = squash([...quote].map(fold).join(""));
+  const folded = (s) => squash([...(s || "")].map(fold).join(""));
+
+  // How many characters two strings share, counted from the end (or the start).
+  function shared(a, b, fromEnd) {
+    let n = 0;
+    const max = Math.min(a.length, b.length);
+    if (fromEnd) while (n < max && a[a.length - 1 - n] === b[b.length - 1 - n]) n++;
+    else while (n < max && a[n] === b[n]) n++;
+    return n;
+  }
+
+  // The Range of a quote on this page (null if it is not here). When the
+  // quote appears more than once, the words saved around it (prefix, suffix)
+  // pick the right one.
+  function rangeFor(quote, index = textIndex(), prefix = "", suffix = "") {
+    const needle = folded(quote);
     if (!needle) return null;
     const { text, map } = index;
-    let at = text.indexOf(needle);
-    let length = needle.length;
+    let at = -1, length = needle.length;
+
+    const places = [];
+    for (let i = text.indexOf(needle); i >= 0 && places.length < 200; i = text.indexOf(needle, i + 1)) places.push(i);
+    if (places.length === 1 || (places.length && !prefix && !suffix)) {
+      at = places[0];
+    } else if (places.length) {
+      const before = folded(prefix), after = folded(suffix);
+      let best = -1;
+      for (const i of places) {
+        const score = shared(text.slice(Math.max(0, i - before.length - 1), i).trimEnd(), before, true)
+          + shared(text.slice(i + length, i + length + after.length + 1).trimStart(), after, false);
+        if (score > best) { best = score; at = i; }
+      }
+    }
+
+    // Same words but spaced differently (a PDF read by two different programs):
+    // compare with every space taken out.
+    let end = at + length - 1;
+    if (at < 0) {
+      const tight = needle.replace(/ /g, "");
+      if (tight.length >= 12) {
+        if (!index.tight) {
+          index.tight = { text: "", back: [] };
+          for (let i = 0; i < text.length; i++) if (text[i] !== " ") { index.tight.text += text[i]; index.tight.back.push(i); }
+        }
+        const found = index.tight.text.indexOf(tight);
+        if (found >= 0) { at = index.tight.back[found]; end = index.tight.back[found + tight.length - 1]; }
+      }
+    }
     for (const size of [80, 40]) { // fall back to the quote's opening words
       if (at >= 0 || needle.length <= size) break;
-      length = size;
       at = text.indexOf(needle.slice(0, size));
+      end = at + size - 1;
     }
     if (at < 0) return null;
     const [startNode, startOffset] = map[at];
-    const [endNode, endOffset] = map[at + length - 1];
+    const [endNode, endOffset] = map[end];
     const range = document.createRange();
     range.setStart(startNode, startOffset);
     range.setEnd(endNode, endOffset + 1);
@@ -130,20 +177,25 @@
   // ---- 4. repaint what the reader saved on this page ---------------------
   async function repaint() {
     if (!canPaint()) return 0;
-    const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: location.href }).catch(() => null);
+    const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: DOC_URL }).catch(() => null);
     const index = textIndex();
-    const ranges = (saved?.anchors || []).map((a) => rangeFor(a.quote, index)).filter(Boolean);
+    const ranges = (saved?.anchors || []).map((a) => rangeFor(a.quote, index, a.prefix, a.suffix)).filter(Boolean);
     if (ranges.length) CSS.highlights.set("aha-saved", new Highlight(...ranges));
     else CSS.highlights.delete("aha-saved");
     return ranges.length;
   }
-  repaint();
+  if (!IS_PDF) repaint();
 
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-    if (message.type === "get-page") {
-      reply({ url: location.href, title: document.title, sections: pageSections(), selection: currentSelection() });
+    // A message for one tab's reader page arrives at every AHA page: answer only our own.
+    if (message.forTab != null && (!READER || message.forTab !== READER.tabId)) return;
+    if (message.type === "what") {
+      reply({ pdf: IS_PDF });
+    } else if (message.type === "get-page") {
+      if (IS_PDF) return reply({ pdf: true, url: DOC_URL });
+      reply({ url: DOC_URL, title: READER?.title || document.title, sections: READER ? READER.sections() : pageSections(), selection: currentSelection() });
     } else if (message.type === "go-to") {
-      reply({ found: goTo(message.quote) });
+      reply({ found: goTo(message.quote), pdf: IS_PDF });
     } else if (message.type === "repaint") {
       repaint().then((painted) => reply({ painted }));
       return true; // reply comes later

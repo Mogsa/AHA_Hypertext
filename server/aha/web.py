@@ -6,14 +6,17 @@ checked word for word against the text AHA itself read.
 
 from __future__ import annotations
 
+import io
 import ipaddress
+import re
 import socket
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; aha-hypertext/0.1; local reading tool)", "Accept": "text/html,text/plain"}
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; aha-hypertext/0.1; local reading tool)", "Accept": "text/html,text/plain,application/pdf"}
 MAX_BYTES = 3_000_000
+MAX_PDF_BYTES = 25_000_000
 TIMEOUT = 8
 
 _SKIP = {"script", "style", "noscript", "template", "nav", "footer", "aside", "form", "svg", "button", "select"}
@@ -98,24 +101,69 @@ def is_public_url(url: str) -> bool:
     return all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
 
 
+def read_pdf(raw: bytes) -> tuple[str, list[dict]]:
+    """(title, sections) of a PDF: one section per page, so a quote can be found again by page."""
+    from pypdf import PdfReader  # imported here so the rest of AHA runs without it
+
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+        title = " ".join(str((reader.metadata or {}).get("/Title") or "").split())
+        sections = []
+        for number, page in enumerate(reader.pages, start=1):
+            text = " ".join((page.extract_text() or "").split())
+            if text:
+                sections.append({"heading": f"Page {number}", "id": f"page={number}", "text": text})
+    except Exception:  # a broken or locked PDF is simply unreadable
+        return "", []
+    return title, sections
+
+
+_ARXIV = re.compile(r"^https?://(?:www\.|export\.)?arxiv\.org/(?:pdf|abs)/([^?#]+?)(?:\.pdf)?(?:[?#].*)?$")
+
+
+def arxiv_html(url: str) -> list[str]:
+    """Where an arXiv paper may also exist as a web page (easier to read and to land on than its PDF)."""
+    match = _ARXIV.match(url)
+    if not match:
+        return []
+    paper = match.group(1)
+    return [f"https://arxiv.org/html/{paper}", f"https://ar5iv.labs.arxiv.org/html/{paper}"]
+
+
 def fetch(url: str) -> tuple[str, list[dict]]:
-    """Fetch a page and read it. Returns ('', []) for anything unreadable."""
+    """Fetch a page or a PDF and read it. Returns ('', []) for anything unreadable."""
     if not is_public_url(url):
         return "", []
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=_HEADERS), timeout=TIMEOUT) as r:
-            kind = r.headers.get_content_type()
-            if kind not in ("text/html", "text/plain", "application/xhtml+xml"):
+            if r.url != url and not is_public_url(r.url):  # a redirect must not lead inside either
                 return "", []
-            raw = r.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES:
+            kind = r.headers.get_content_type()
+            if kind not in ("text/html", "text/plain", "application/xhtml+xml", "application/pdf"):
+                return "", []
+            limit = MAX_PDF_BYTES if kind == "application/pdf" else MAX_BYTES
+            raw = r.read(limit + 1)
+            if len(raw) > limit:
                 return "", []  # too large to read whole, so not read at all
+            if kind == "application/pdf":
+                return read_pdf(raw)
             text = raw.decode(r.headers.get_content_charset() or "utf-8", errors="replace")
     except (OSError, ValueError):
         return "", []
     if kind == "text/plain":
         return "", [{"heading": "", "id": "", "text": text}]
     return read_html(text)
+
+
+def fetch_readable(url: str) -> tuple[str, str, list[dict]]:
+    """(url actually read, title, sections). An arXiv PDF is read as its web page when one exists."""
+    for candidate in arxiv_html(url):
+        title, sections = fetch(candidate)
+        # ar5iv answers a paper it could not convert with a short stub or a redirect to the abstract
+        if sum(len(s["text"]) for s in sections) > 2000:
+            return candidate, title, sections
+    title, sections = fetch(url)
+    return url, title, sections
 
 
 def site(url: str) -> str:

@@ -6,7 +6,7 @@ const SERVER = "http://127.0.0.1:8765";
 const $ = (id) => document.getElementById(id);
 const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
 const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
-const backlinksEl = $("group-backlinks"), trailEl = $("trail");
+const backlinksEl = $("group-backlinks"), trailEl = $("trail"), pdfBtn = $("open-pdf");
 const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found" };
 
 let selection = null; // {text, prefix, suffix}
@@ -20,9 +20,34 @@ const pinned = Number(new URLSearchParams(location.search).get("tab")) || null;
 const activeTab = async () =>
   pinned ? chrome.tabs.get(pinned) : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
 
+// A tab may show a web page or AHA's own PDF reader (reader.html?file=<address>).
+const READER = chrome.runtime.getURL("reader.html");
+const docUrl = (url) => (url?.startsWith(READER) ? new URL(url).searchParams.get("file") || "" : url || "");
+const looksLikePdf = (url) => /\.pdf($|[?#])/i.test(url) || /^https?:\/\/([a-z]+\.)?arxiv\.org\/pdf\//.test(url);
+const tell = (tab, message) =>
+  chrome.tabs.sendMessage(tab, message)
+    .catch(() => chrome.runtime.sendMessage({ ...message, forTab: tab }))
+    .catch(() => null);
+
+// Chrome's PDF viewer shows AHA no text. Offer to open the PDF where AHA can read it.
+function offerPdf(tab) {
+  const arxiv = /arxiv\.org\/pdf\//.test(tab.url || "");
+  setStatus(arxiv
+    ? "This is a PDF in Chrome's viewer, which AHA cannot read. arXiv usually has the same paper as a web page."
+    : "This is a PDF in Chrome's viewer, which AHA cannot read. AHA can open it in its own reader.");
+  pdfBtn.textContent = arxiv ? "Open the readable version" : "Open in AHA's reader";
+  pdfBtn.hidden = false;
+  pdfBtn.onclick = () => {
+    pdfBtn.hidden = true;
+    setStatus("Opening…");
+    chrome.runtime.sendMessage({ type: "open-readable", tabId: tab.id, url: tab.url });
+  };
+}
+
 function setStatus(text, isError = false) {
   statusEl.textContent = text;
   statusEl.classList.toggle("error", isError);
+  pdfBtn.hidden = true;
 }
 
 function showSelection(sel, fromTab) {
@@ -117,9 +142,9 @@ function drawCard(card, ctx) {
       const goBtn = el("button", "", "Go there");
       goBtn.onclick = async () => {
         await saveLink(ctx.anchor(), card, ctx.page);
-        const reply = await chrome.tabs.sendMessage(ctx.tab, { type: "go-to", quote: card.quote }).catch(() => null);
+        const reply = await tell(ctx.tab, { type: "go-to", quote: card.quote });
         if (!reply?.found) setStatus("Could not find that passage on the page as it is now.", true);
-        chrome.tabs.sendMessage(ctx.tab, { type: "repaint" }).catch(() => {});
+        tell(ctx.tab, { type: "repaint" });
       };
       actions.append(goBtn);
     } else if (card.url) {
@@ -146,8 +171,9 @@ async function find() {
   clearCards();
   setStatus("Reading the page…");
 
-  const page = await chrome.tabs.sendMessage(useTab, { type: "get-page" }).catch(() => null);
-  if (!page) return setStatus("AHA cannot read this page. Reload it once, or it may be a page Chrome protects (a PDF, the Web Store, a settings page).", true);
+  const page = await tell(useTab, { type: "get-page" });
+  if (page?.pdf || (!page && looksLikePdf(tab.url || ""))) return offerPdf(tab);
+  if (!page) return setStatus("AHA cannot read this page. Reload it once, or it may be a page Chrome protects (the Web Store, a settings page).", true);
   const highlight = page.selection || (tabId === useTab ? selection : null);
   if (!highlight) return setStatus("Highlight some words first.");
   showSelection(highlight, useTab);
@@ -184,7 +210,7 @@ async function find() {
     for (const text of lines) {
       if (!text.trim()) continue;
       const message = JSON.parse(text);
-      if (message.anchor != null) { anchor = message.anchor; chrome.tabs.sendMessage(useTab, { type: "repaint" }).catch(() => {}); }
+      if (message.anchor != null) { anchor = message.anchor; tell(useTab, { type: "repaint" }); }
       else if (message.card) { drawCard(message.card, ctx); count++; setStatus("Looking for more…"); }
       else if (message.error) return setStatus(message.error, true);
       else if (message.done) return setStatus(count ? "" : "Nothing found.");
@@ -214,7 +240,7 @@ async function refreshTrail() {
     const there = await chrome.tabs.update(step.tabId, { active: true }).catch(() => null);
     if (!there) return setStatus("That tab was closed.", true);
     chrome.windows.update(there.windowId, { focused: true }).catch(() => {});
-    chrome.tabs.sendMessage(step.tabId, { type: "go-to", quote: step.quote }).catch(() => {});
+    tell(step.tabId, { type: "go-to", quote: step.quote });
   };
   // The trail: every page on the way here, oldest first, and how far out this is.
   trailEl.replaceChildren();
@@ -232,7 +258,7 @@ async function refreshTrail() {
     backBtn.hidden = false;
     backBtn.onclick = () => backTo(origin);
   }
-  const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: tab.url || "" }).catch(() => null);
+  const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: docUrl(tab.url) }).catch(() => null);
   const list = backlinksEl.querySelector(".cards");
   list.replaceChildren();
   const n = saved?.backlinks?.length || 0;
@@ -245,6 +271,10 @@ async function refreshTrail() {
     list.append(node);
   }
   backlinksEl.hidden = !list.children.length;
+  // Say so at once when the tab is a PDF that AHA cannot read where it is.
+  const what = await tell(tab.id, { type: "what" });
+  if (what?.pdf || (!what && looksLikePdf(tab.url || ""))) offerPdf(tab);
+  else if (!pdfBtn.hidden) setStatus("");
 }
 
 chrome.tabs.onActivated.addListener(refreshTrail);
@@ -252,7 +282,7 @@ chrome.tabs.onUpdated.addListener((_id, change) => { if (change.status === "comp
 refreshTrail();
 
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (message.type === "selection" && sender.tab) showSelection(message.selection, sender.tab.id);
+  if (message.type === "selection" && (sender.tab || message.tabId != null)) showSelection(message.selection, sender.tab?.id ?? message.tabId);
   else if (message.type === "find-command") find();
 });
 findBtn.addEventListener("click", find);

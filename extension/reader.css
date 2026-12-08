@@ -1,0 +1,80 @@
+/* AHA's PDF reader: each page is a picture (canvas) with the page's real text
+   laid invisibly on top (.textLayer), so the text can be selected and marked. */
+body { margin: 0; background: #e9e9ec; font: 13px/1.4 system-ui, sans-serif; }
+#bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: baseline; padding: 6px 16px; background: #fbfbfc; border-bottom: 1px solid #d5d5da; color: #333; }
+#title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#title.error { color: #c53030; white-space: normal; font-weight: 400; }
+#bar a { color: #666; }
+#pages { padding: 16px 0 60px; }
+.page { position: relative; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .18); --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); }
+.page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* The text layer rules below are taken from pdf.js (web/pdf_viewer.css, Apache-2.0). */
+.textLayer {
+  color-scheme: only light;
+
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+     -moz-text-size-adjust: none;
+          text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+
+  &.highlighting {
+    touch-action: none;
+  }
+
+  :is(span, br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+    -webkit-user-select: text;
+       -moz-user-select: text;
+            user-select: text;
+  }
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+
+  > :not(.markedContent),
+  .markedContent span:not(.markedContent) {
+    z-index: 1;
+
+    --font-height: 0;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+
+    --scale-x: 1;
+    --rotate: 0deg;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+      scale(var(--min-font-size-inv));
+  }
+
+  .markedContent {
+    display: contents;
+  }
+
+  span[role="img"] {
+    -webkit-user-select: none;
+       -moz-user-select: none;
+            user-select: none;
+    cursor: default;
+  }
+
+  ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+  br::selection { background: transparent; }
+}
+
+/* The marks sit on top of the page's picture, so they must be see-through here. */
+::highlight(aha-flash) { background-color: rgb(255 200 40 / .4); color: transparent; }
+::highlight(aha-saved) { background-color: rgb(255 216 102 / .22); color: transparent; }

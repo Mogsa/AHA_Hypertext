@@ -1,0 +1,80 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Python lint and format (Ruff)
+        working-directory: server
+        run: |
+          uv sync --locked
+          uv run ruff check ..
+          uv run ruff format --check ..
+      - name: Python types (Pyright, basic)
+        working-directory: server
+        run: uv run pyright
+      - name: JS lint (Biome) and CSS lint (Stylelint)
+        run: |
+          npm ci
+          npx biome lint extension
+          npx stylelint "extension/**/*.css"
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        working-directory: server
+        run: uv sync --locked
+      - name: Chromium that loads unpacked extensions
+        working-directory: server
+        run: |
+          uv run --with playwright python -m playwright install --with-deps chromium
+          echo "CHROME=$(uv run --with playwright python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
+      - name: T0 unit tests and T1 browser checks, mapped to SPEC.md
+        env:
+          SHOT: ${{ runner.temp }}/shots/panel.png
+        run: |
+          mkdir -p "${{ runner.temp }}/shots"
+          python3 tools/verify.py
+      - name: Keep the results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-${{ github.run_number }}
+          path: |
+            features.json
+            ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -30,7 +30,9 @@ FEATURES = ROOT / "features.json"
 def run_t0() -> dict[str, bool]:
     out = subprocess.run(
         ["uv", "run", "pytest", "-q", "-rA", "-p", "no:cacheprovider"],
-        cwd=ROOT / "server", capture_output=True, text=True,
+        cwd=ROOT / "server",
+        capture_output=True,
+        text=True,
     ).stdout
     results: dict[str, bool] = {}
     for line in out.splitlines():
@@ -44,7 +46,10 @@ def run_t0() -> dict[str, bool]:
 def run_t1() -> dict[str, bool]:
     proc = subprocess.run(
         ["uv", "run", "--with", "playwright", "python", "../browser_test/run.py"],
-        cwd=ROOT / "server", capture_output=True, text=True, env=os.environ,
+        cwd=ROOT / "server",
+        capture_output=True,
+        text=True,
+        env=os.environ,
     )
     results: dict[str, bool] = {}
     for line in proc.stdout.splitlines():
@@ -79,7 +84,7 @@ def main() -> None:
     t0 = run_t0()
     t1 = None if args.skip_t1 else run_t1()
     t2 = read_t2(args.t2) if args.t2 else None
-    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
     broken = False
     for feature in data["features"]:
@@ -101,7 +106,7 @@ def main() -> None:
                     tiers.setdefault(tier, None)
                     continue
                 got = [t2_check(c, t2) for c in checks]
-            for check, ok in zip(checks, got):
+            for check, ok in zip(checks, got, strict=True):
                 if ok is not True:
                     failing.append(f"{tier}:{check}" + ("  (not found in the run)" if ok is None else ""))
                     if tier != "T2":

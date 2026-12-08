@@ -40,11 +40,11 @@ sys.path.insert(0, str(ROOT / "server"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["AHA_DB"] = str(Path(tempfile.mkdtemp()) / "graph.sqlite")
 
-from playwright.sync_api import sync_playwright  # noqa: E402
-
-from aha import find as finder, web  # noqa: E402
+from aha import find as finder  # noqa: E402
+from aha import web
 from aha.server import Handler  # noqa: E402
 from aha.text import contains_quote  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
 
 FLASH = "CSS.highlights.has('aha-flash') ? [...CSS.highlights.get('aha-flash')][0].toString() : ''"
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -68,7 +68,14 @@ class Report:
         return sum(1 for r in self.rows if r[2] == "FAIL")
 
     def markdown(self, title):
-        lines = [f"# {title}", "", f"{self.failed} failed of {sum(1 for r in self.rows if r[2] != 'NOTE')} checks.", "", "| Hop | Step | Result | Detail |", "| --- | --- | --- | --- |"]
+        lines = [
+            f"# {title}",
+            "",
+            f"{self.failed} failed of {sum(1 for r in self.rows if r[2] != 'NOTE')} checks.",
+            "",
+            "| Hop | Step | Result | Detail |",
+            "| --- | --- | --- | --- |",
+        ]
         lines += [f"| {h} | {s} | {m} | {d.replace('|', '/')} |" for h, s, m, d in self.rows]
         return "\n".join(lines) + "\n"
 
@@ -131,6 +138,7 @@ def main():
         import run as standin
 
         args.start, args.phrase, args.hops = standin.A, "SIGReg", min(args.hops, 2)
+
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *a):
                 pass
@@ -194,7 +202,9 @@ def main():
             page.bring_to_front()
             page.evaluate("getSelection().removeAllRanges()")
             selected = page.evaluate("p => window.find(p, false, false, true) && getSelection().toString()", phrase)
-            shown = selected and until(panel, "!document.querySelector('#words').classList.contains('empty') && document.querySelector('#words').textContent", 6)
+            shown = selected and until(
+                panel, "!document.querySelector('#words').classList.contains('empty') && document.querySelector('#words').textContent", 6
+            )
             report.add(hop, "the phrase is on the page and reaches the panel", bool(shown), phrase[:60])
             if not shown and not question:
                 break
@@ -202,15 +212,24 @@ def main():
             if question:
                 panel.fill("#question", question)
             panel.click("#find")
-            done = until(panel, """(() => {
+            done = until(
+                panel,
+                """(() => {
                 const s = document.querySelector('#status');
                 if (s.classList.contains('error')) return 'error: ' + s.textContent;
                 if (s.textContent === 'Nothing found.') return 'nothing';
                 return s.textContent === '' && document.querySelectorAll('#cards .card').length ? 'done' : '';
-            })()""", args.wait)
+            })()""",
+                args.wait,
+            )
             cards = list(seen["cards"])
             quotes = [c for c in cards if c.group in ("page", "elsewhere")]
-            report.add(hop, "Find finished with at least one checked quote", done == "done" and bool(quotes), f"{done or 'timed out'}; {len(quotes)} quotes; first card after {seen['first'] or 0:.1f}s")
+            report.add(
+                hop,
+                "Find finished with at least one checked quote",
+                done == "done" and bool(quotes),
+                f"{done or 'timed out'}; {len(quotes)} quotes; first card after {seen['first'] or 0:.1f}s",
+            )
             for c in cards:
                 if c.group in ("own", "answer", "google"):
                     report.add(hop, f"unchecked card: {c.group}", None, squash(c.pointer)[:90])
@@ -219,7 +238,12 @@ def main():
 
             for i, c in enumerate(quotes, 1):
                 ok, where = quote_is_on_its_page(c, seen["page"])
-                report.add(hop, f"quote {i} is word for word on its page", ok, f"{c.group}, {c.source_kind or 'page'}{', cited' if c.cited else ''}{', partial' if c.fit == 'partial' else ''}: “{squash(c.quote)[:60]}” · {where[:80]}")
+                report.add(
+                    hop,
+                    f"quote {i} is word for word on its page",
+                    ok,
+                    f"{c.group}, {c.source_kind or 'page'}{', cited' if c.cited else ''}{', partial' if c.fit == 'partial' else ''}: “{squash(c.quote)[:60]}” · {where[:80]}",
+                )
 
             shown_index = lambda: panel.evaluate("[...document.querySelectorAll('#cards .card')].findIndex(n => !n.hidden)")  # noqa: E731
             drawn = [c for c in cards if c.group != "google"]
@@ -237,7 +261,9 @@ def main():
             if here and bring(here):
                 panel.click(".card:not([hidden]) button:text('Go there')")
                 landed = until(page, f"({FLASH}).replace(/\\s+/g, ' ').trim()", 6)
-                report.add(hop, "Go there lands on the quote in the page", bool(landed) and squash(here.quote)[:40] in squash(landed), squash(landed or "")[:60])
+                report.add(
+                    hop, "Go there lands on the quote in the page", bool(landed) and squash(here.quote)[:40] in squash(landed), squash(landed or "")[:60]
+                )
 
             if shown:
                 page.reload(wait_until="domcontentloaded")
@@ -260,7 +286,12 @@ def main():
             new_panel = panel_for(new_page)
             back = until(new_panel, "document.querySelector('#back:not([hidden])')?.textContent", 8)
             arrives = until(new_panel, "document.querySelector('#group-backlinks:not([hidden]) summary')?.textContent", 8)
-            report.add(hop, "the new page shows the link that arrives there, and Back names the old page", bool(back and arrives), f"{back or 'no Back'} · {arrives or 'no link listed'}")
+            report.add(
+                hop,
+                "the new page shows the link that arrives there, and Back names the old page",
+                bool(back and arrives),
+                f"{back or 'no Back'} · {arrives or 'no link listed'}",
+            )
             new_panel.close()
             panel.close()
             page, question = new_page, ""
@@ -271,7 +302,12 @@ def main():
         map_page.goto(f"chrome-extension://{ext_id}/map.html")
         pages_in_map = until(map_page, "document.querySelectorAll('.page').length", 8) or 0
         followed = sum(1 for r in report.rows if r[1].startswith("Follow opens") and r[2] == "PASS")
-        report.add("end", "the map holds every page on the way", pages_in_map >= followed + (1 if followed else 0), f"{pages_in_map} pages in the map, {followed} links followed")
+        report.add(
+            "end",
+            "the map holds every page on the way",
+            pages_in_map >= followed + (1 if followed else 0),
+            f"{pages_in_map} pages in the map, {followed} links followed",
+        )
         ctx.close()
 
     print(f"\n{report.failed} failed")

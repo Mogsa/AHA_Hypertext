@@ -41,13 +41,29 @@ def fake_find(page, highlight):
     SEEN.update(title=page.title, text=page.text, highlight=highlight.text, prefix=highlight.prefix, question=highlight.question, mode=highlight.mode)
     if highlight.question:
         yield Card("answer", "", "A short answer in AHA's own words.")
-        yield Card("google", "", GOOGLE, extra={"chip": "<a href='https://www.google.com/search?q=gaussian'>gaussian</a>", "links": [{"url": "https://example.org/g", "title": "Example"}]})
+        yield Card(
+            "google",
+            "",
+            GOOGLE,
+            extra={"chip": "<a href='https://www.google.com/search?q=gaussian'>gaussian</a>", "links": [{"url": "https://example.org/g", "title": "Example"}]},
+        )
     section = page.section_containing(DEFINITION)
     if section is None:
         return
     yield Card("page", DEFINITION, "where the paper defines it", page.title, section.heading, section.text, page.url)
     cited = any(c["url"].startswith(B) and "isotropic Gaussians" in c["text"] for c in highlight.cited)
-    yield Card("elsewhere", OUTSIDE, "background on the Gaussian part", "127.0.0.1: Page B", "Shape", f"Intro words. {OUTSIDE} More words.", B + "#shape", source_kind="web page", cited=cited, fit="partial")
+    yield Card(
+        "elsewhere",
+        OUTSIDE,
+        "background on the Gaussian part",
+        "127.0.0.1: Page B",
+        "Shape",
+        f"Intro words. {OUTSIDE} More words.",
+        B + "#shape",
+        source_kind="web page",
+        cited=cited,
+        fit="partial",
+    )
 
 
 def make_pdf(path):
@@ -56,7 +72,11 @@ def make_pdf(path):
 
     c = canvas.Canvas(str(path))
     c.setTitle("A small paper")
-    for y, line in [(760, "A small paper about SIGReg."), (730, "SIGReg is a penalty that matches embeddings"), (714, "to an isotropic Gaussian. It is cheap to compute.")]:
+    for y, line in [
+        (760, "A small paper about SIGReg."),
+        (730, "SIGReg is a penalty that matches embeddings"),
+        (714, "to an isotropic Gaussian. It is cheap to compute."),
+    ]:
         c.drawString(72, y, line)
     c.showPage()
     c.drawString(72, 760, "Second page. " + OUTSIDE)
@@ -107,7 +127,9 @@ def main():
     ext = str(ROOT / "extension")
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(
-            tempfile.mkdtemp(), executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), headless=False,
+            tempfile.mkdtemp(),
+            executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"),
+            headless=False,
             args=["--headless=new", "--no-sandbox", f"--disable-extensions-except={ext}", f"--load-extension={ext}"],
         )
         worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
@@ -135,7 +157,10 @@ def main():
         panel.locator("#count", has_text="1 of 2").wait_for(timeout=8000)
         on_screen = ".card:not([hidden])"
         check("only one card is on screen at a time", panel.locator(".card:visible").count() == 1)
-        check("the first card is 'In this page' with the exact quote", panel.inner_text("#where") .lower() == "in this page" and panel.inner_text(f"{on_screen} .quote") == DEFINITION)
+        check(
+            "the first card is 'In this page' with the exact quote",
+            panel.inner_text("#where").lower() == "in this page" and panel.inner_text(f"{on_screen} .quote") == DEFINITION,
+        )
         check("the quote comes before the model's line", panel.eval_on_selector(on_screen, "c => c.firstElementChild.className === 'quote'"))
 
         panel.click(f"{on_screen} button:text('Go there')")
@@ -146,7 +171,10 @@ def main():
         check("the highlight and the passage it led to are underlined as saved", True)
 
         panel.click("#next")
-        check("the arrow brings the 'Elsewhere' card with the exact quote", panel.inner_text("#where").lower().startswith("elsewhere") and panel.inner_text(f"{on_screen} .quote") == OUTSIDE)
+        check(
+            "the arrow brings the 'Elsewhere' card with the exact quote",
+            panel.inner_text("#where").lower().startswith("elsewhere") and panel.inner_text(f"{on_screen} .quote") == OUTSIDE,
+        )
         check("a source the page's author cited next to the highlight is named as such", panel.inner_text("#where").lower().endswith("cited by this page"))
         check("a quote that only half explains is marked", "may not explain" in panel.inner_text(f"{on_screen} .partial"))
         panel.click(f"{on_screen} button:text('Stretch')")
@@ -178,7 +206,10 @@ def main():
 
         # A second step out (B to C): the trail names every page on the way.
         C = f"http://127.0.0.1:{PAGES_PORT}/c.html"
-        tab_c = worker.evaluate("a => openAt(a).then(r => r.tabId)", {"url": C, "quote": "Variance measures", "from": {"tabId": tab_b, "title": "Page B", "quote": "isotropic Gaussian"}})
+        tab_c = worker.evaluate(
+            "a => openAt(a).then(r => r.tabId)",
+            {"url": C, "quote": "Variance measures", "from": {"tabId": tab_b, "title": "Page B", "quote": "isotropic Gaussian"}},
+        )
         panel_c = ctx.new_page()
         panel_c.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_c}")
         panel_c.locator("#trail", has_text="2 steps from where you started").wait_for(timeout=5000)
@@ -240,12 +271,23 @@ def main():
         panel_q.press("#question", "Enter")
         panel_q.locator("#count", has_text="1 of 3").wait_for(timeout=8000)
         check("a typed question is sent on its own, with no highlight", SEEN["question"] == "why match a Gaussian?" and SEEN["highlight"] == "")
-        check("the quick answer comes first and is labelled as AHA's own words", panel_q.inner_text("#where").lower() == "quick answer" and "own words" in panel_q.inner_text(".card:not([hidden]) .own-label"))
+        check(
+            "the quick answer comes first and is labelled as AHA's own words",
+            panel_q.inner_text("#where").lower() == "quick answer" and "own words" in panel_q.inner_text(".card:not([hidden]) .own-label"),
+        )
         panel_q.click("#next")
         check("the checked quotes follow it", panel_q.inner_text(".card:not([hidden]) .quote") == DEFINITION)
-        check("Google's answer sits in a box of its own, outside the cards", panel_q.locator("#google").is_visible() and panel_q.locator("#cards .card").count() == 3)
+        check(
+            "Google's answer sits in a box of its own, outside the cards",
+            panel_q.locator("#google").is_visible() and panel_q.locator("#cards .card").count() == 3,
+        )
         panel_q.click("#google summary")
-        check("Google's answer is shown word for word, with its links and its search chip", panel_q.inner_text("#google-text") == GOOGLE and panel_q.get_attribute("#google-links a", "href") == "https://example.org/g" and "google.com/search" in panel_q.get_attribute("#google-chip", "srcdoc"))
+        check(
+            "Google's answer is shown word for word, with its links and its search chip",
+            panel_q.inner_text("#google-text") == GOOGLE
+            and panel_q.get_attribute("#google-links a", "href") == "https://example.org/g"
+            and "google.com/search" in panel_q.get_attribute("#google-chip", "srcdoc"),
+        )
         check("a page with no sign of being a paper is read as a web page", panel_q.inner_text("#mode") == "Web page" and SEEN["mode"] == "web")
         panel_q.click("#mode")
         panel_q.press("#question", "Enter")
@@ -287,20 +329,34 @@ def main():
         check("a selection that touches a formula takes the whole formula, as TeX", panel_m.inner_text("#words") == "mapping as " + TEX)
         panel_m.click("#find")
         page_m.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
-        check("the server is sent the formula as TeX, not one glyph per line", f"We denote the mapping as {TEX} with $K$ the dimension of the embedding." in SEEN["text"] and "𝑓" not in SEEN["text"])
+        check(
+            "the server is sent the formula as TeX, not one glyph per line",
+            f"We denote the mapping as {TEX} with $K$ the dimension of the embedding." in SEEN["text"] and "𝑓" not in SEEN["text"],
+        )
         check("the words before the highlight are read the same way", SEEN["prefix"].endswith("We denote the ") and SEEN["highlight"] == "mapping as " + TEX)
         check("the paper's real title is used, not the tab's", SEEN["title"] == "A maths paper")
         page_m.reload()
         page_m.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
-        covered = page_m.evaluate("(() => { const r = [...CSS.highlights.get('aha-saved')][0]; return r.toString().startsWith('mapping as') && r.intersectsNode(document.querySelector('#m1')) && !r.intersectsNode(document.querySelector('#m2')); })()")
+        covered = page_m.evaluate(
+            "(() => { const r = [...CSS.highlights.get('aha-saved')][0]; return r.toString().startsWith('mapping as') && r.intersectsNode(document.querySelector('#m1')) && !r.intersectsNode(document.querySelector('#m2')); })()"
+        )
         check("a highlight with a formula in it is underlined again after a reload", covered)
-        found = worker.evaluate("([id, q]) => chrome.tabs.sendMessage(id, {type: 'go-to', quote: q}).then(r => r.found)", [tab_m, f"We denote the mapping as {TEX} with $K$ the dimension"])
-        check("a quote with formulas in it can be found and flashed on the page", found and page_m.evaluate("[...CSS.highlights.get('aha-flash')][0].intersectsNode(document.querySelector('#m2'))"))
+        found = worker.evaluate(
+            "([id, q]) => chrome.tabs.sendMessage(id, {type: 'go-to', quote: q}).then(r => r.found)",
+            [tab_m, f"We denote the mapping as {TEX} with $K$ the dimension"],
+        )
+        check(
+            "a quote with formulas in it can be found and flashed on the page",
+            found and page_m.evaluate("[...CSS.highlights.get('aha-flash')][0].intersectsNode(document.querySelector('#m2'))"),
+        )
 
         # ---- PDFs: AHA's own reader ------------------------------------------------
         reader = ctx.new_page()
         reader.goto(f"chrome-extension://{ext_id}/reader.html?file={PDF}")
-        check("the reader opens a PDF and lays its text on the page", until(reader, "document.body.dataset.ready === 'yes' && document.querySelectorAll('.textLayer span').length > 3"))
+        check(
+            "the reader opens a PDF and lays its text on the page",
+            until(reader, "document.body.dataset.ready === 'yes' && document.querySelectorAll('.textLayer span').length > 3"),
+        )
         check("the reader shows the PDF's own title", reader.title() == "A small paper")
         tab_r = worker.evaluate("async () => (await chrome.tabs.query({})).find(t => t.url.includes('reader.html')).id")
         panel_r = ctx.new_page()
@@ -324,8 +380,13 @@ def main():
         if os.environ.get("SHOT"):
             reader.screenshot(path=os.environ["SHOT"].replace(".png", "-pdf.png"))
         reader.reload()
-        check("passages saved in a PDF are underlined again after a reload", until(reader, "CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size === 2"))
-        saved = worker.evaluate("url => fetch('http://127.0.0.1:8765/api/graph?url=' + encodeURIComponent(url)).then(r => r.json()).then(g => g.anchors.length)", PDF)
+        check(
+            "passages saved in a PDF are underlined again after a reload",
+            until(reader, "CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size === 2"),
+        )
+        saved = worker.evaluate(
+            "url => fetch('http://127.0.0.1:8765/api/graph?url=' + encodeURIComponent(url)).then(r => r.json()).then(g => g.anchors.length)", PDF
+        )
         check("they are saved under the PDF's own address, not the reader's", saved == 2)
 
         reader.close()
@@ -358,7 +419,7 @@ def main():
             check("one click moves that tab into the reader", moved)
         ctx.close()
 
-    print("\n%d failed" % check.failed)
+    print(f"\n{check.failed} failed")
     sys.exit(1 if check.failed else 0)
 
 

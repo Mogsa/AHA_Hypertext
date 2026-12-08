@@ -44,6 +44,15 @@ uv run --with playwright python ../browser_test/run.py    # T1: real extension i
 cd .. && python3 tools/verify.py                          # T0 + T1, then updates features.json
 ```
 
+Lint (CI runs the same on every PR, see `.github/workflows/checks.yml`):
+
+```bash
+cd server && uv run ruff check .. && uv run ruff format --check .. && uv run pyright
+cd .. && npm ci && npx biome lint extension && npx stylelint "extension/**/*.css"
+```
+
+`server/tests/test_manifest.py` pins the extension's permissions; changing it needs Morgan's yes.
+
 The browser test needs a Chrome that still loads unpacked extensions from the
 command line: Chrome for Testing or Playwright's Chromium, set with `CHROME=`.
 Everyday branded Chrome (137 and later) ignores `--load-extension`.

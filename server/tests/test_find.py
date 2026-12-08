@@ -3,15 +3,18 @@
 from types import SimpleNamespace
 
 import pytest
-
 from aha import find, llm, sources, web
 from aha.find import Highlight
 from aha.text import Page
 
-PAGE = Page.build("https://example.org/p", "Paper", [
-    {"heading": "Intro", "id": "i", "text": "We regularise with SIGReg so embeddings stay spread. It works well."},
-    {"heading": "Method", "id": "m", "text": "SIGReg is a penalty that matches embeddings to an isotropic Gaussian."},
-])
+PAGE = Page.build(
+    "https://example.org/p",
+    "Paper",
+    [
+        {"heading": "Intro", "id": "i", "text": "We regularise with SIGReg so embeddings stay spread. It works well."},
+        {"heading": "Method", "id": "m", "text": "SIGReg is a penalty that matches embeddings to an isotropic Gaussian."},
+    ],
+)
 H = Highlight("SIGReg", "We regularise with ", " so embeddings stay spread.")
 URL = "https://stats.example.edu/normal"
 BLOG = "https://someblog.example.com/post"
@@ -48,6 +51,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(llm, "judge", judge)
     monkeypatch.setattr(llm, "cite", cite)
     monkeypatch.setattr(llm, "say", say)
+
     def search_web(system, prompt, max_searches=2):
         state.searched.append(prompt)
         return [(PAGE.url, "self"), (BLOG, "a blog"), (URL, "found title"), ("https://dead.example.org/x", "dead")]
@@ -110,8 +114,14 @@ def test_pointers_from_blocks_reads_citations():
 
 # ---- trust: cited sources first, kinds of source, the "explains" check ------
 
+
 def test_outside_pages_put_cited_first_then_better_kinds_and_block_nothing(fakes):
-    h = Highlight("SIGReg", "We regularise with ", " so.", cited=[{"url": CITED + "#x", "text": "Balestriero 2025"}, {"url": "", "text": "LeCun. A path towards autonomous machine intelligence. 2022"}])
+    h = Highlight(
+        "SIGReg",
+        "We regularise with ",
+        " so.",
+        cited=[{"url": CITED + "#x", "text": "Balestriero 2025"}, {"url": "", "text": "LeCun. A path towards autonomous machine intelligence. 2022"}],
+    )
     pages = find._outside_pages(PAGE, h)
     assert [(p.url, cited) for p, cited in pages] == [(CITED, True), (URL, False), (BLOG, False)]
     assert "LeCun. A path towards" in fakes.searched[0]  # works cited without a link steer the search
@@ -119,7 +129,10 @@ def test_outside_pages_put_cited_first_then_better_kinds_and_block_nothing(fakes
 
 def test_cards_say_what_kind_of_source_they_are(fakes):
     h = Highlight("SIGReg", cited=[{"url": CITED, "text": ""}])
-    fakes.outside = [P("a blog", "Bell curves are everywhere, people say.", 2), P("the paper", "We introduce SIGReg, a sketched isotropic Gaussian regulariser.", 0)]
+    fakes.outside = [
+        P("a blog", "Bell curves are everywhere, people say.", 2),
+        P("the paper", "We introduce SIGReg, a sketched isotropic Gaussian regulariser.", 0),
+    ]
     cards = find.elsewhere(PAGE, h)
     assert [(c.source_kind, c.cited) for c in cards] == [("paper", True), ("web page", False)]
 
@@ -165,6 +178,7 @@ def test_kinds_of_source():
 
 # ---- the typed question --------------------------------------------------
 
+
 def test_a_typed_question_gets_a_quick_answer_first_then_quotes(fakes):
     fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
     h = Highlight("SIGReg", "We regularise with ", " so.", question="why a Gaussian?")
@@ -189,6 +203,7 @@ def test_without_a_question_nothing_changes(fakes):
 
 
 # ---- more than one search engine, paper mode, Google kept apart ------------
+
 
 def test_in_a_paper_semantic_scholar_is_asked_and_its_papers_go_first(fakes):
     fakes.scholar = [(CITED, "The cited paper")]
@@ -220,7 +235,15 @@ def test_googles_answer_is_one_separate_last_card_and_its_links_are_never_fetche
     fetched = []
     monkeypatch.setattr(web, "fetch", lambda url: fetched.append(url) or WEB.get(url, ("", [])))
     monkeypatch.setattr(sources, "google_enabled", lambda: True)
-    monkeypatch.setattr(sources, "google", lambda prompt: {"text": "Gemini says so.", "chip": "<div>chip</div>", "links": [{"uri": "https://vertexaisearch.cloud.google.com/x", "title": "example.com"}]})
+    monkeypatch.setattr(
+        sources,
+        "google",
+        lambda prompt: {
+            "text": "Gemini says so.",
+            "chip": "<div>chip</div>",
+            "links": [{"uri": "https://vertexaisearch.cloud.google.com/x", "title": "example.com"}],
+        },
+    )
     fakes.page = [P("where", "SIGReg is a penalty that matches embeddings to an isotropic Gaussian.")]
     cards = list(find.find(PAGE, H))
     assert [c.group for c in cards] == ["page", "google"]

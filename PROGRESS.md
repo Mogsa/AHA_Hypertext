@@ -3,6 +3,17 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: lint and CI
+
+- Changed: Ruff (lint + format, `ruff.toml` at the root), Pyright basic on
+  `server/aha`, Biome lint for the extension JS, Stylelint for its CSS, a
+  manifest-permissions test, and `.github/workflows/checks.yml` (lint, T0 + T1
+  through `tools/verify.py` on Playwright's Chromium, gitleaks).
+- Held back on purpose: `server/aha/find.py` is excluded from Ruff format and
+  two lint rules, and Biome only lints (does not format) the extension, because
+  another branch is changing those files. Turn both on after it merges.
+- Run first: the lint commands in CLAUDE.md, then `python3 tools/verify.py`.
+
 ## 2026-12-08: rules files
 
 - Changed: added CLAUDE.md, SPEC.md (R1 to R12, out of scope), features.json

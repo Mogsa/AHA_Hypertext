@@ -65,7 +65,10 @@ def test_arxiv_pdf_and_abs_urls_point_at_html_versions():
     assert web.arxiv_html("https://arxiv.org/pdf/2511.08544v2") == want
     assert web.arxiv_html("https://arxiv.org/pdf/2511.08544v2.pdf#page=3") == want
     assert web.arxiv_html("http://www.arxiv.org/abs/2511.08544v2") == want
-    assert web.arxiv_html("https://arxiv.org/pdf/hep-th/9901001") == ["https://arxiv.org/html/hep-th/9901001", "https://ar5iv.labs.arxiv.org/html/hep-th/9901001"]
+    assert web.arxiv_html("https://arxiv.org/pdf/hep-th/9901001") == [
+        "https://arxiv.org/html/hep-th/9901001",
+        "https://ar5iv.labs.arxiv.org/html/hep-th/9901001",
+    ]
     assert web.arxiv_html("https://arxiv.org/html/2511.08544v2") == []
     assert web.arxiv_html("https://example.org/pdf/1.pdf") == []
 

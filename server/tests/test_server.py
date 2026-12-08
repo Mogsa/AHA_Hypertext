@@ -6,7 +6,6 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
-
 from aha.find import Card
 from aha.server import Handler
 
@@ -51,8 +50,20 @@ def get(base, path):
 
 
 def test_follow_saves_a_link_that_shows_in_the_graph_and_as_a_backlink(base):
-    post(base, {"url": "https://a.org/p#x", "title": "A", "sections": [{"heading": "H", "id": "h", "text": "Body."}], "highlight": {"text": "Body", "prefix": "", "suffix": "."}})
-    [reply] = post(base, {"from": 1, "to": {"url": "https://b.org/q", "title": "B", "quote": "An explanation.", "section": "S"}, "kind": "elsewhere", "pointer": "why"}, "/api/link")
+    post(
+        base,
+        {
+            "url": "https://a.org/p#x",
+            "title": "A",
+            "sections": [{"heading": "H", "id": "h", "text": "Body."}],
+            "highlight": {"text": "Body", "prefix": "", "suffix": "."},
+        },
+    )
+    [reply] = post(
+        base,
+        {"from": 1, "to": {"url": "https://b.org/q", "title": "B", "quote": "An explanation.", "section": "S"}, "kind": "elsewhere", "pointer": "why"},
+        "/api/link",
+    )
     assert reply == {"edge": 1, "to": 2}
     everything = get(base, "/api/graph")
     assert [p["url"] for p in everything["pages"]] == ["https://a.org/p", "https://b.org/q"]

@@ -143,3 +143,23 @@ the page itself with no model call: the address (arXiv, a DOI), the page's own
 `citation_*` labels, AHA's PDF reader, or a reference list together with an
 abstract. Click the label to switch. In paper mode the paper's own references
 and Semantic Scholar are searched first; in web mode the open web is.
+
+## A walk that checks itself
+
+`browser_test/walk.py` drives the real extension and the real server over real
+pages, and prints pass or fail for every step of every hop: cards came back,
+each quote is word for word on the page it names (pages elsewhere are fetched
+again, separately from the server's own check), Go there lands on the quote,
+the highlight is painted again after a reload, Follow lands on the quote in the
+source, the link shows from the far end, and the map holds every page.
+
+```bash
+cd server      # stop your own AHA server first: the walk starts one with a throwaway map
+uv run --env-file .env --with playwright python ../browser_test/walk.py \
+    --start https://arxiv.org/html/2511.08544 --phrase "isotropic Gaussian" --hops 3 --out walk.md
+```
+
+It costs one real Find per hop. Add `--show` to watch. `--fake` runs the same
+loop on the test pages with no Claude and no internet. It does not judge
+whether a quote truly explains the highlight; it lists each card's kind and
+whether the judge marked it partial, for you to read.

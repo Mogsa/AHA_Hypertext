@@ -201,3 +201,20 @@ def test_quote_model_set_to_the_main_model_makes_one_call(monkeypatch):
     monkeypatch.setattr(llm, "QUOTE_MODEL", llm.MODEL)
     assert llm.cite("sys", [("A", "text")], "q?") == []
     assert sent == [llm.MODEL]
+
+
+# ---- found in the head-to-head on the Mac -------------------------------------------
+
+
+def test_the_paper_being_read_is_never_an_outside_source_whatever_its_address(fakes):
+    paper = Page.build("https://arxiv.org/html/2511.08544v2", "LeJEPA", [{"heading": "", "id": "", "text": "We use SIGReg here."}])
+    fakes.named = "arxiv: 2511.08544\narxiv: 2105.04906\nwikipedia: Covariance matrix"
+    pages, _ = find._outside_pages_searched(paper, Highlight("SIGReg"))
+    assert all("2511.08544" not in p.url for p, _ in pages)
+
+
+def test_a_long_title_is_cut_before_it_reaches_the_api(monkeypatch):
+    sent = []
+    monkeypatch.setattr(llm, "_send", lambda call, beta=True, **r: sent.append(r) or _response(r["model"], [("n", "q")]))
+    llm.cite("sys", [("Figure 1. " + "A very long caption. " * 60, "text")], "q?")
+    assert len(sent[0]["messages"][0]["content"][0]["title"]) <= 500

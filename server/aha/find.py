@@ -25,6 +25,7 @@ Trust comes from four things, in this order:
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Iterator
@@ -40,7 +41,7 @@ ENOUGH_KNOWN = 2  # pages from the author's citations and the model's own knowle
 _SYSTEM = (
     "You help a reader who is stuck on some words in a text, or has a question about it. You point at real passages; "
     "you never explain in your own words. For each place worth reading, write ONE line of at most "
-    "15 words saying what to look for there, and cite the sentence or two that explain. "
+    "15 words saying what to look for there (in your own words: do not repeat the quote), and cite the sentence or two that explain. "
     "Fewer places is better than padding. If nothing explains the words or answers the question, reply exactly NONE."
 )
 
@@ -125,6 +126,16 @@ def checked(h: Highlight, cards: list[Card]) -> list[Card]:
     return sorted(kept, key=lambda c: c.fit != "answers")
 
 
+_ARXIV_ID = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})", re.IGNORECASE)
+
+
+def _same_paper(url: str) -> str:
+    """One name for every address of an arXiv paper (abs, pdf, html, any version), so the paper being read
+    is never offered back to the reader as an outside source. Other URLs are returned unchanged."""
+    match = _ARXIV_ID.search(url)
+    return f"arxiv:{match.group(1)}" if match else url
+
+
 def _outside_pages(page: Page, h: Highlight) -> list[tuple[Page, bool]]:
     """(page, cited) for outside pages, best first. See `_outside_pages_searched`."""
     return _outside_pages_searched(page, h)[0]
@@ -168,8 +179,8 @@ def _outside_pages_searched(page: Page, h: Highlight, force_search: bool = False
     def fresh(found: list[tuple[str, str]], taken: list[str]) -> list[tuple[str, str]]:
         out = []
         for u, t in found:
-            bare = u.split("#", 1)[0]
-            if bare not in (here, *cited_urls, *taken):
+            bare = _same_paper(u.split("#", 1)[0])
+            if bare not in (_same_paper(here), *map(_same_paper, cited_urls), *taken):
                 taken.append(bare)
                 out.append((u, t))
         return out
@@ -203,7 +214,7 @@ def _outside_pages_searched(page: Page, h: Highlight, force_search: bool = False
         with ThreadPoolExecutor(max_workers=2) as pool:
             by_claude = pool.submit(
                 quietly, llm.search_web,
-                "You find web pages that explain a term or answer a question for a reader. Search, then reply with the URLs of up to "
+                "You find web pages that explain a term or answer a question for a reader. Always use the web_search tool first, even for terms you know. Then reply with the URLs of up to "
                 f"{MAX_OUTSIDE_PAGES} pages most likely to explain it accurately, one per line, best first. Prefer the original "
                 "paper, a textbook, course notes or an encyclopedia over blogs, summaries and popular pages. No other text.",
                 prompt,

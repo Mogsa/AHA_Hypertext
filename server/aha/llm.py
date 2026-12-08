@@ -28,6 +28,7 @@ MODEL = os.environ.get("AHA_MODEL", "claude-sonnet-5-5")
 EFFORT = os.environ.get("AHA_EFFORT", "low")
 # The checker is a different, small model, so the finder does not mark its own work.
 JUDGE_MODEL = os.environ.get("AHA_JUDGE_MODEL", "claude-haiku-5-5")  # set to "off" to skip the check
+TITLE_CHARS = 200  # a page "title" can be a long figure caption (arXiv HTML); the API allows 500
 # Picking quotes is close to extraction, so a small model does it first (a twentieth of Sonnet's input price);
 # MODEL reads again only when it finds nothing. AHA_QUOTE_MODEL=claude-sonnet-5-5 restores Sonnet-only quoting.
 QUOTE_MODEL = os.environ.get("AHA_QUOTE_MODEL", "claude-haiku-5-5")
@@ -92,7 +93,7 @@ def cite(system: str, documents: list[tuple[str, str]], question: str) -> list[P
         {
             "type": "document",
             "source": {"type": "text", "media_type": "text/plain", "data": text},
-            "title": title,
+            "title": " ".join(title.split())[:TITLE_CHARS],  # the API refuses a title over 500 characters
             "citations": {"enabled": True},
         }
         for title, text in documents

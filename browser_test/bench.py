@@ -166,7 +166,7 @@ def one_find(server: str, page: dict, item: dict) -> dict:
             line = json.loads(raw)
             if "card" in line:
                 first = first if first is not None else time.time() - start
-                cards.append(line["card"])
+                cards.append({"source": line["card"].get("source_title", ""), **line["card"]})  # judge.py reads "source"
             if "error" in line:
                 error = str(line["error"])
     total = time.time() - start

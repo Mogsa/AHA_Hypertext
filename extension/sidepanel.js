@@ -6,7 +6,7 @@ const SERVER = "http://127.0.0.1:8765";
 const $ = (id) => document.getElementById(id);
 const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
 const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
-const backlinksEl = $("group-backlinks");
+const backlinksEl = $("group-backlinks"), trailEl = $("trail");
 const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found" };
 
 let selection = null; // {text, prefix, suffix}
@@ -197,19 +197,40 @@ async function find() {
 async function refreshTrail() {
   const tab = await activeTab();
   backBtn.hidden = true;
+  trailEl.hidden = true;
   backlinksEl.hidden = true;
   if (!tab) return;
-  const key = `origin:${tab.id}`;
-  const origin = (await chrome.storage.session.get(key))[key];
+  // Walk back through "reached from" to the page the reader started on.
+  const steps = [];
+  for (let id = tab.id, seen = new Set(); steps.length < 12 && !seen.has(id); ) {
+    seen.add(id);
+    const key = `origin:${id}`;
+    const from = (await chrome.storage.session.get(key))[key];
+    if (!from) break;
+    steps.unshift(from);
+    id = from.tabId;
+  }
+  const backTo = async (step) => {
+    const there = await chrome.tabs.update(step.tabId, { active: true }).catch(() => null);
+    if (!there) return setStatus("That tab was closed.", true);
+    chrome.windows.update(there.windowId, { focused: true }).catch(() => {});
+    chrome.tabs.sendMessage(step.tabId, { type: "go-to", quote: step.quote }).catch(() => {});
+  };
+  // The trail: every page on the way here, oldest first, and how far out this is.
+  trailEl.replaceChildren();
+  trailEl.hidden = steps.length < 2;
+  for (const step of steps) {
+    const crumb = el("button", "", step.title || "a page");
+    crumb.title = `Back to “${step.quote}”`;
+    crumb.onclick = () => backTo(step);
+    trailEl.append(crumb, " › ");
+  }
+  trailEl.append("here", el("span", "steps", `· ${steps.length} steps from where you started`));
+  const origin = steps.at(-1);
   if (origin) {
     backBtn.textContent = `← Back to ${origin.title || "where you were"}`;
     backBtn.hidden = false;
-    backBtn.onclick = async () => {
-      const there = await chrome.tabs.update(origin.tabId, { active: true }).catch(() => null);
-      if (!there) return setStatus("That tab was closed.", true);
-      chrome.windows.update(there.windowId, { focused: true }).catch(() => {});
-      chrome.tabs.sendMessage(origin.tabId, { type: "go-to", quote: origin.quote }).catch(() => {});
-    };
+    backBtn.onclick = () => backTo(origin);
   }
   const saved = await chrome.runtime.sendMessage({ type: "page-anchors", url: tab.url || "" }).catch(() => null);
   const list = backlinksEl.querySelector(".cards");

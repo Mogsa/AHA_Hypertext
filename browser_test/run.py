@@ -130,6 +130,17 @@ def main():
         page_a.wait_for_function("CSS.highlights.has('aha-flash') && [...CSS.highlights.get('aha-flash')][0].toString() === 'SIGReg'", timeout=5000)
         check("Back returns to the words the reader left", True)
 
+        # A second step out (B to C): the trail names every page on the way.
+        C = f"http://127.0.0.1:{PAGES_PORT}/c.html"
+        tab_c = worker.evaluate("a => openAt(a).then(r => r.tabId)", {"url": C, "quote": "Variance measures", "from": {"tabId": tab_b, "title": "Page B", "quote": "isotropic Gaussian"}})
+        panel_c = ctx.new_page()
+        panel_c.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab_c}")
+        panel_c.locator("#trail", has_text="2 steps from where you started").wait_for(timeout=5000)
+        check("two steps out, the trail names both pages in order", panel_c.inner_text("#trail").startswith("Page A › Page B › here"))
+        panel_c.click("#trail button:text('Page A')")
+        page_a.wait_for_function("CSS.highlights.has('aha-flash') && [...CSS.highlights.get('aha-flash')][0].toString() === 'SIGReg'", timeout=5000)
+        check("clicking a page in the trail returns to the words left there", True)
+
         page_b.reload()
         page_b.wait_for_function("CSS.highlights.has('aha-saved')", timeout=5000)
         check("a saved passage is underlined again after a reload", True)
@@ -137,7 +148,7 @@ def main():
         map_page = ctx.new_page()
         map_page.goto(f"chrome-extension://{ext_id}/map.html")
         map_page.wait_for_selector(".page", timeout=5000)
-        check("the map shows both pages", map_page.locator(".page").count() == 2)
+        check("the map shows both pages", map_page.locator(".page").count() == 2)  # C was opened, never linked
         check("the map shows the two followed links", map_page.locator("#lines path").count() == 2)
         check("the pages sit in separate columns, in the order followed", map_page.locator(".column").count() == 2)
         map_page.click(f".anchor:text('{DEFINITION[:30]}')")

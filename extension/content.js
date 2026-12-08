@@ -121,7 +121,8 @@
     range.startContainer.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (canPaint()) {
       CSS.highlights.set("aha-flash", new Highlight(range));
-      setTimeout(() => CSS.highlights.delete("aha-flash"), 4000);
+      clearTimeout(goTo.timer); // an earlier flash must not cut this one short
+      goTo.timer = setTimeout(() => CSS.highlights.delete("aha-flash"), 4000);
     }
     return true;
   }

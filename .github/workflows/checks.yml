@@ -58,6 +58,11 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/shots"
           python3 tools/verify.py
+      - name: Screenshot baselines and accessibility (browser_test/visual.py)
+        working-directory: server
+        env:
+          AHA_BASELINE_KEY: ci
+        run: uv run --with playwright --with pillow --with axe-playwright-python python ../browser_test/visual.py --new-ok --out "${{ runner.temp }}/visual"
       - name: Keep the results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -66,6 +71,7 @@ jobs:
           path: |
             features.json
             ${{ runner.temp }}/shots/
+            ${{ runner.temp }}/visual/
           if-no-files-found: ignore
 
   secrets:

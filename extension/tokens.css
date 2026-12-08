@@ -1,0 +1,43 @@
+/* AHA's design tokens: every colour and font family the extension's own pages use.
+   The panel, the map and the PDF reader load this file first. Stylelint refuses raw
+   colours anywhere else, so a new colour has to be added here, where review sees it.
+   content.css is the exception: it is injected into other people's pages, so it
+   cannot define variables on their :root, and keeps its two highlight colours inline.
+   See DESIGN.md for the rules these serve. */
+:root {
+  color-scheme: light dark;
+
+  /* The panel. Grey for everything, amber for the reader's own marks. */
+  --bg: light-dark(#f4f3f0, #1b1b1d);
+  --surface: light-dark(#ffffff, #27272a);
+  --text: light-dark(#1f1f1f, #ececea);
+  --soft: light-dark(#6b6b6b, #a3a3a0);
+  --line: light-dark(#e6e4df, #3a3a3e);
+  --mark: light-dark(#9a6200, #e3ad55);
+  --mark-wash: light-dark(#fbf1dc, #3d3220);
+  --bad: light-dark(#b42318, #f1998e);
+  --chip-bg: #fff; /* Google's search chip is drawn for a white background */
+
+  /* The map. Lines and greys mix from the text colour, so they follow the scheme. */
+  --map-line: color-mix(in srgb, currentColor 18%, transparent);
+  --map-soft: color-mix(in srgb, currentColor 60%, transparent);
+  --map-accent: #b7791f;
+  --map-bad: #c53030;
+
+  /* The PDF reader: always light, like paper. */
+  --reader-bg: #e9e9ec;
+  --reader-bar: #fbfbfc;
+  --reader-line: #d5d5da;
+  --reader-text: #333;
+  --reader-soft: #666;
+  --reader-bad: #c53030;
+  --paper: #fff;
+  --paper-shadow: rgb(0 0 0 / 0.18);
+  --reader-flash: rgb(255 200 40 / 0.4);
+  --reader-saved: rgb(255 216 102 / 0.22);
+
+  /* Type */
+  --sans: system-ui, sans-serif;
+  --serif: Charter, "Sitka Text", Cambria, Georgia, serif;
+  --map-serif: Georgia, serif;
+}

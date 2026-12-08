@@ -44,6 +44,17 @@ uv run --with playwright python ../browser_test/run.py    # T1: real extension i
 cd .. && python3 tools/verify.py                          # T0 + T1, then updates features.json
 ```
 
+Design (rules in [DESIGN.md](DESIGN.md); colours and fonts only from `extension/tokens.css`):
+
+```bash
+cd server && uv run --with playwright --with pillow --with axe-playwright-python python ../browser_test/visual.py
+```
+
+It shoots every panel state and compares with `browser_test/baselines/<machine>/`.
+A changed shot is a visible change: put before and after in the PR and ask
+Morgan. Agents never accept baselines. Reviewers live in `.claude/agents/`:
+`spec-reviewer` and `code-reviewer` on every PR, `design-reviewer` on any visible change.
+
 Lint (CI runs the same on every PR, see `.github/workflows/checks.yml`):
 
 ```bash

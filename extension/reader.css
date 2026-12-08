@@ -1,12 +1,13 @@
 /* AHA's PDF reader: each page is a picture (canvas) with the page's real text
    laid invisibly on top (.textLayer), so the text can be selected and marked. */
-body { margin: 0; background: #e9e9ec; font: 13px/1.4 system-ui, sans-serif; }
-#bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: baseline; padding: 6px 16px; background: #fbfbfc; border-bottom: 1px solid #d5d5da; color: #333; }
+:root { color-scheme: light; } /* paper is always light, as it was before tokens.css said "light dark" */
+body { margin: 0; background: var(--reader-bg); font: 13px/1.4 var(--sans); }
+#bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: baseline; padding: 6px 16px; background: var(--reader-bar); border-bottom: 1px solid var(--reader-line); color: var(--reader-text); }
 #title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-#title.error { color: #c53030; white-space: normal; font-weight: 400; }
-#bar a { color: #666; }
+#title.error { color: var(--reader-bad); white-space: normal; font-weight: 400; }
+#bar a { color: var(--reader-soft); }
 #pages { padding: 16px 0 60px; }
-.page { position: relative; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .18); --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); }
+.page { position: relative; margin: 0 auto 12px; background: var(--paper); box-shadow: 0 1px 4px var(--paper-shadow); --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 /* The text layer rules below are taken from pdf.js (web/pdf_viewer.css, Apache-2.0). */
@@ -76,5 +77,5 @@ body { margin: 0; background: #e9e9ec; font: 13px/1.4 system-ui, sans-serif; }
 }
 
 /* The marks sit on top of the page's picture, so they must be see-through here. */
-::highlight(aha-flash) { background-color: rgb(255 200 40 / .4); color: transparent; }
-::highlight(aha-saved) { background-color: rgb(255 216 102 / .22); color: transparent; }
+::highlight(aha-flash) { background-color: var(--reader-flash); color: transparent; }
+::highlight(aha-saved) { background-color: var(--reader-saved); color: transparent; }

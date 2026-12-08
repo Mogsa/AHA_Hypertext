@@ -1,21 +1,10 @@
 /* A calm reading panel. One scale for space (4 8 12 16 24), two text sizes
    (14/20 for reading, 12/16 for labels), and one colour that means "yours":
-   amber, the colour of the reader's own marks. Everything else is grey. */
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f4f3f0, #1b1b1d);
-  --surface: light-dark(#ffffff, #27272a);
-  --text: light-dark(#1f1f1f, #ececea);
-  --soft: light-dark(#6b6b6b, #a3a3a0);
-  --line: light-dark(#e6e4df, #3a3a3e);
-  --mark: light-dark(#9a6200, #e3ad55);
-  --mark-wash: light-dark(#fbf1dc, #3d3220);
-  --bad: light-dark(#b42318, #f1998e);
-  --serif: Charter, "Sitka Text", Cambria, Georgia, serif;
-}
+   amber, the colour of the reader's own marks. Everything else is grey.
+   Colours and fonts live in tokens.css. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; padding: 8px 8px 48px; background: var(--bg); color: var(--text); font: 14px/20px system-ui, sans-serif; }
+body { margin: 0; padding: 8px 8px 48px; background: var(--bg); color: var(--text); font: 14px/20px var(--sans); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; transition: color .15s, opacity .15s, background-color .15s; }
 button:disabled { opacity: .35; cursor: default; }
 button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; border-radius: 4px; }
@@ -35,7 +24,7 @@ p { margin: 0; }
 /* What you are asking about */
 .ask { margin-top: 0; }
 .words { font: italic 14px/20px var(--serif); padding-left: 10px; border-left: 2px solid var(--mark); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.words.empty { font: 14px/20px system-ui, sans-serif; color: var(--soft); border-left-color: var(--line); }
+.words.empty { font: 14px/20px var(--sans); color: var(--soft); border-left-color: var(--line); }
 .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 #question { flex: 1; min-width: 0; padding: 4px 0; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); outline: none; transition: border-color .15s; }
 #question:focus { border-bottom-color: var(--text); }
@@ -87,7 +76,7 @@ summary:hover { color: var(--text); }
 .google-links:empty { display: none; }
 .google-links a { color: var(--soft); overflow-wrap: anywhere; }
 .google-links a:hover { color: var(--text); }
-#google-chip { display: block; width: 100%; height: 56px; margin-top: 8px; border: 0; border-radius: 8px; background: #fff; }
+#google-chip { display: block; width: 100%; height: 56px; margin-top: 8px; border: 0; border-radius: 8px; background: var(--chip-bg); }
 .backlink { margin-top: 12px; cursor: pointer; }
 .backlink .quote { font-size: 14px; line-height: 20px; }
 .backlink:hover .quote { color: var(--mark); }

@@ -17,6 +17,10 @@ import sys
 from dataclasses import dataclass
 
 import anthropic
+from anthropic.types import Message
+from anthropic.types.beta import BetaMessage
+
+from . import replay, usage
 
 # Sonnet 5.5 at low effort: the choice recorded in the old project (D15, D22).
 # Override with AHA_MODEL / AHA_EFFORT.
@@ -47,8 +51,25 @@ class Pointer:
     start: int  # character offset of the quote in that document
 
 
-def _create(system: str, content: list | str, max_tokens: int):
-    return client().beta.messages.create(
+def _send(call: str, beta: bool = True, **request):
+    """Every Claude call goes through here: the daily ceiling, record/replay, and one usage line."""
+    usage.check_budget()
+    kind = BetaMessage if beta else Message
+    response = replay.through(
+        "claude",
+        {"beta": beta, **request},
+        lambda: (client().beta.messages if beta else client().messages).create(**request),
+        dump=lambda r: r.model_dump(mode="json"),
+        load=kind.model_validate,
+    )
+    if replay.mode() != "replay":  # a replayed answer cost nothing
+        usage.record(call, response)
+    return response
+
+
+def _create(system: str, content: list | str, max_tokens: int, call: str = "say"):
+    return _send(
+        call,
         model=MODEL,
         max_tokens=max_tokens,
         betas=_BETAS,
@@ -71,7 +92,7 @@ def cite(system: str, documents: list[tuple[str, str]], question: str) -> list[P
         for title, text in documents
     ]
     content.append({"type": "text", "text": question})
-    response = _create(system, content, max_tokens=2000)
+    response = _create(system, content, max_tokens=2000, call="cite")
     if response.stop_reason == "refusal":
         return []
     return pointers_from_blocks(response.content)
@@ -107,7 +128,8 @@ def search_web(system: str, prompt: str, max_searches: int = 2) -> list[tuple[st
     found: dict[str, str] = {}
     reply = ""
     for _ in range(4):  # a long search turn can pause; resume it a few times at most
-        response = client().beta.messages.create(
+        response = _send(
+            "search",
             model=MODEL,
             max_tokens=2000,
             betas=_BETAS,
@@ -155,7 +177,9 @@ def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -
         return kept
     listing = "\n".join(f"{i}. {q}" for i, q in enumerate(quotes, start=1))
     try:
-        response = client().messages.create(
+        response = _send(
+            "judge",
+            beta=False,
             model=JUDGE_MODEL,
             max_tokens=200,
             system=(

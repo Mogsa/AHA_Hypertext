@@ -3,6 +3,18 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: T2 on the Mac, cost log
+
+- Changed: `server/aha/usage.py` (one JSON line per Claude call with an
+  estimated cost; `AHA_DAILY_USD` ceiling), `server/aha/replay.py`
+  (record/replay of Claude, pages and search engines), `llm.py` routes every
+  call through `_send`. `walk.py` now times the first card, logs cost per Find
+  and saves the cards. New: `journey.py`, `journeys/lejepa.json` (7 journeys,
+  about 10 Finds, one prompt-injection page), `judge.py`, docs/T2-on-mac.md.
+- Not verified: no live run yet (the cloud cannot reach arXiv). Record mode,
+  replay and the judge were tested only with stand-ins.
+- Run first: docs/T2-on-mac.md on the Mac.
+
 ## 2026-12-08: design layer
 
 - Changed: `extension/tokens.css` holds every colour and font family; the

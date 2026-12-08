@@ -28,6 +28,7 @@ Add --show to watch it.
 """
 
 import argparse
+import datetime as dt
 import json
 import os
 import sys
@@ -41,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["AHA_DB"] = str(Path(tempfile.mkdtemp()) / "graph.sqlite")
 
 from aha import find as finder  # noqa: E402
-from aha import web
+from aha import replay, usage, web
 from aha.server import Handler  # noqa: E402
 from aha.text import contains_quote  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -57,6 +58,7 @@ def squash(s):
 class Report:
     def __init__(self):
         self.rows = []  # (hop, step, "PASS" | "FAIL" | "NOTE", detail)
+        self.cards = []  # every Find's cards, for the judge (browser_test/judge.py)
 
     def add(self, hop, step, ok, detail=""):
         mark = "NOTE" if ok is None else "PASS" if ok else "FAIL"
@@ -129,6 +131,8 @@ def main():
     ap.add_argument("--out", default="", help="write the report here as Markdown")
     ap.add_argument("--show", action="store_true", help="show the browser window")
     ap.add_argument("--fake", action="store_true", help="test pages and a stand-in server: no Claude, no internet")
+    ap.add_argument("--har", default="", help="pin the pages: record them into this HAR file (AHA_REPLAY=record) or play them back from it (AHA_REPLAY=replay)")
+    ap.add_argument("--first-card", type=float, default=2.5, help="seconds within which the first card must arrive")
     args = ap.parse_args()
 
     if args.fake:
@@ -175,6 +179,8 @@ def main():
 
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path=chrome, headless=False, args=flags)
+        if args.har and replay.mode() in ("record", "replay"):  # only outside pages; the local server stays live
+            ctx.route_from_har(args.har, url="https://**", update=replay.mode() == "record", not_found="abort" if replay.mode() == "replay" else "fallback")
         worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
         ext_id = worker.url.split("/")[2]
 
@@ -211,6 +217,7 @@ def main():
 
             if question:
                 panel.fill("#question", question)
+            spent_since = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
             panel.click("#find")
             done = until(
                 panel,
@@ -229,6 +236,27 @@ def main():
                 "Find finished with at least one checked quote",
                 done == "done" and bool(quotes),
                 f"{done or 'timed out'}; {len(quotes)} quotes; first card after {seen['first'] or 0:.1f}s",
+            )
+            first = seen["first"]
+            if replay.mode() == "replay" or args.fake:
+                report.add(hop, "the first card arrives within 2.5 s", None, "not timed: answers are replayed or stand-ins")
+            else:
+                report.add(
+                    hop, "the first card arrives within 2.5 s", first is not None and first <= args.first_card, f"{first or 0:.1f}s (limit {args.first_card}s)"
+                )
+            calls = usage.read(spent_since)
+            report.add(hop, "cost of this Find", None, f"${sum(c['usd'] for c in calls):.4f} over {len(calls)} Claude calls")
+            report.cards.append(
+                {
+                    "hop": hop,
+                    "page": seen["page"].url if seen["page"] else "",
+                    "highlight": phrase,
+                    "question": question,
+                    "cards": [
+                        {"group": c.group, "quote": c.quote, "pointer": c.pointer, "source": c.source_title, "url": c.url, "kind": c.source_kind, "fit": c.fit}
+                        for c in cards
+                    ],
+                }
             )
             for c in cards:
                 if c.group in ("own", "answer", "google"):
@@ -313,7 +341,9 @@ def main():
     print(f"\n{report.failed} failed")
     if args.out:
         Path(args.out).write_text(report.markdown(f"AHA walk from {args.start}"))
-        Path(args.out).with_suffix(".json").write_text(json.dumps(report.rows, indent=1))
+        Path(args.out).with_suffix(".json").write_text(
+            json.dumps({"start": args.start, "fake": args.fake, "replay": replay.mode(), "rows": report.rows, "finds": report.cards}, indent=1)
+        )
         print("report:", args.out)
     sys.exit(1 if report.failed else 0)
 

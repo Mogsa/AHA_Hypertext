@@ -25,12 +25,23 @@ import os
 import urllib.parse
 import urllib.request
 
+from . import replay
+
 TIMEOUT = 6
 GEMINI_MODEL = os.environ.get("AHA_GEMINI_MODEL", "gemini-3.8-flash")
 
 
 def _json(url: str, headers: dict | None = None, body: dict | None = None, timeout: float = TIMEOUT):
-    """GET (or POST when `body` is given) and parse JSON. None on any failure."""
+    """GET (or POST when `body` is given) and parse JSON. None on any failure.
+
+    With AHA_REPLAY set, answers come from (or go into) the recording; keys are never part of it."""
+    try:
+        return replay.through("engines", {"url": url, "body": body}, lambda: _json_live(url, headers, body, timeout))
+    except replay.NotRecorded:
+        return None
+
+
+def _json_live(url: str, headers: dict | None, body: dict | None, timeout: float):
     data = json.dumps(body).encode() if body is not None else None
     head = {"Accept": "application/json", "User-Agent": "aha-hypertext/0.1 (local reading tool)"}
     if data is not None:

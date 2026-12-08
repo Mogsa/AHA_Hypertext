@@ -15,6 +15,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
+from . import replay
+
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; aha-hypertext/0.1; local reading tool)", "Accept": "text/html,text/plain,application/pdf"}
 MAX_BYTES = 3_000_000
 MAX_PDF_BYTES = 25_000_000
@@ -169,7 +171,17 @@ def arxiv_html(url: str) -> list[str]:
 
 
 def fetch(url: str) -> tuple[str, list[dict]]:
-    """Fetch a page or a PDF and read it. Returns ('', []) for anything unreadable."""
+    """Fetch a page or a PDF and read it. Returns ('', []) for anything unreadable.
+
+    With AHA_REPLAY set, pages come from (or go into) the recording; see replay.py."""
+    try:
+        title, sections = replay.through("web", url, lambda: _fetch_live(url))
+    except replay.NotRecorded:
+        return "", []  # a page the recording never read is unreadable, as offline
+    return title, sections
+
+
+def _fetch_live(url: str) -> tuple[str, list[dict]]:
     if not is_public_url(url):
         return "", []
     try:

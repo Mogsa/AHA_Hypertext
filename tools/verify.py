@@ -61,9 +61,17 @@ def run_t1() -> dict[str, bool]:
     return results
 
 
-def read_t2(path: Path) -> list[tuple[str, str]]:
-    """Rows of (step, PASS|FAIL|NOTE) from a walk.py JSON report."""
-    return [(row[1], row[2]) for row in json.loads(path.read_text())]
+def read_t2(path: Path, allow_fake: bool = False) -> list[tuple[str, str]]:
+    """Rows of (step, PASS|FAIL|NOTE) from a walk.py or journey.py JSON report.
+
+    A report from --fake (stand-ins) or from a replayed run proves nothing about real Claude on
+    real pages, so it is refused unless allow_fake is set (only for testing this script)."""
+    data = json.loads(path.read_text())
+    if isinstance(data, list):  # walk.py reports before December 2026 were a bare list of rows
+        data = {"rows": data, "fake": None}
+    if not allow_fake and (data.get("fake") is not False or data.get("replay") == "replay"):
+        sys.exit(f"{path} is not a live T2 run (made with --fake, replayed, or too old to say). Run the journey live.")
+    return [(row[1], row[2]) for row in data["rows"]]
 
 
 def t2_check(pattern: str, rows: list[tuple[str, str]]) -> bool | None:
@@ -77,13 +85,14 @@ def t2_check(pattern: str, rows: list[tuple[str, str]]) -> bool | None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--skip-t1", action="store_true", help="do not run the browser checks")
-    ap.add_argument("--t2", type=Path, help="a walk.py JSON report to read T2 results from")
+    ap.add_argument("--t2", type=Path, help="a walk.py or journey.py JSON report to read T2 results from")
+    ap.add_argument("--allow-fake", action="store_true", help="accept a --fake or replayed T2 report (to test this script only)")
     args = ap.parse_args()
 
     data = json.loads(FEATURES.read_text())
     t0 = run_t0()
     t1 = None if args.skip_t1 else run_t1()
-    t2 = read_t2(args.t2) if args.t2 else None
+    t2 = read_t2(args.t2, args.allow_fake) if args.t2 else None
     now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
     broken = False

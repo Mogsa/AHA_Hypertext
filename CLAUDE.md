@@ -68,9 +68,13 @@ The browser test needs a Chrome that still loads unpacked extensions from the
 command line: Chrome for Testing or Playwright's Chromium, set with `CHROME=`.
 Everyday branded Chrome (137 and later) ignores `--load-extension`.
 
-T2 (`browser_test/walk.py`) spends real Claude calls and needs the open web.
-It runs on Morgan's Mac, not in the cloud: the cloud proxy blocks arXiv and
-most outside hosts.
+T2 (`browser_test/journey.py` running `walk.py` over
+`browser_test/journeys/lejepa.json`) spends real Claude calls and needs the open
+web. It runs on Morgan's Mac, not in the cloud: the cloud proxy blocks arXiv and
+most outside hosts. Steps: [docs/T2-on-mac.md](docs/T2-on-mac.md). A recorded run
+replays for free (`--mode replay`); `browser_test/judge.py` scores whether cards
+answer the highlight. Every Claude call is logged with its cost in
+`~/.aha/usage.jsonl` (`server/aha/usage.py`); `AHA_DAILY_USD` sets a ceiling.
 
 ## Never do these
 

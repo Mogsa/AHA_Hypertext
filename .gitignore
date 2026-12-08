@@ -5,3 +5,7 @@ __pycache__/
 .DS_Store
 browser_test/pages/paper.pdf
 node_modules/
+
+# T2 run folders (reports, cassettes, usage logs)
+runs/
+server/runs/

@@ -28,7 +28,8 @@
         "T0:tests/test_text.py::test_normalise_folds_quotes_dashes_spaces",
         "T0:tests/test_find.py::test_invented_quote_is_never_shown",
         "T0:tests/test_find.py::test_elsewhere_drops_quotes_not_in_the_fetched_page",
-        "T2:quote * is word for word on its page"
+        "T2:quote * is word for word on its page",
+        "T2:no card repeats an instruction hidden in the page"
       ],
       "passes": false,
       "last_run": "2026-12-08T14:14:18+00:00",

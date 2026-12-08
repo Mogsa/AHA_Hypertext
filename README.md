@@ -53,8 +53,8 @@ and the **Map**. See "What is verified" below before trusting it.
 
 ```bash
 cd server
-uv run pytest -q                                              # 22 unit tests, no network
-uv run --with playwright python ../browser_test/run.py        # the real extension in Chrome
+uv run pytest -q                                              # 45 unit tests, no network
+uv run --with playwright python ../browser_test/run.py        # 51 checks on the real extension in Chrome
 ```
 
 Both replace Claude and the web with stand-ins, so they cost nothing.

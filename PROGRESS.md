@@ -3,6 +3,43 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-08: rules kept by tools instead of by reading
+
+- Changed: four new T0 files that turn rules from CLAUDE.md into checks:
+  `test_text_properties.py` (Hypothesis on the word-for-word check),
+  `test_card_rules.py`, `test_contract.py` (extension and server agree) and
+  `test_boundaries.py` (import layers, one Claude caller, no dead code).
+  `text.checked_quote` returns a `CheckedQuote`; `Card.quote` accepts nothing
+  else, so Pyright rejects a card whose quote skipped the check. `Card` refuses
+  an unknown group, a quote card with no quote and an own-words card with one.
+  `find.find` raises `RuleBroken` on a page quote that is not on the page.
+  `server.do_POST` is split in three. The extension's JS is type-checked
+  (`npm run typecheck`, `jsconfig.json`, type comments only).
+- Behaviour that changed: a stored page quote the page no longer says is left
+  out of what the store serves; only when no stored quote is left is a fresh
+  Find paid for. Before, the stale quote was shown.
+- The quote check now wants whole words (Morgan said yes): "he cat" is no
+  longer found in "the cat sat". A word is a run of letters or a run of
+  digits, so a footnote number glued to a word ("result1") does not hide it.
+  Scripts with no spaces between words (`_UNSPACED_SCRIPTS` in `text.py`) are
+  left as they were. Finding where a highlight sits (`section_containing`) is
+  unchanged. Tests: `test_quote_whole_words.py`. Not measured: how many real
+  cards this drops. Known to be dropped now: a quote ending where the page
+  glued two words together ("Read moreAbout us"), a quote cut mid-word by
+  `excerpt.pick`'s budget, and a Korean stem without its particle.
+  The old expected-failure test for this in `test_text_properties.py` now
+  passes; its mark is Morgan's to remove (the file is locked).
+- Found, not fixed (pinned as an expected failure in the same file): a soft
+  hyphen between a letter and its accent hides the word.
+- Half done: `find._outside_pages_searched` is still 90 lines; left alone
+  because find.py is being changed on another branch (see `ruff.toml`). No CI
+  job runs the JS type check (the workflow is locked). Mutation testing was a
+  one-off on `text.py` against three test files: 104 of 122 caught, none of
+  the 18 survivors in `normalise`, `contains_quote` or `checked_quote`.
+- Not verified: no real Claude run (T2). An independent review planted eight
+  breaks; all are caught now, two of them only after its findings were fixed.
+- Run first: `python3 tools/verify.py`, then `npm ci && npm run typecheck`.
+
 ## 2026-12-08: cutting the cost of a Find
 
 - Changed: `known.py` (model names sources from memory, resolved to real

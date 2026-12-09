@@ -25,6 +25,8 @@ from .text import Page
 
 HOST, PORT = "127.0.0.1", 8765
 MAX_BODY = 5_000_000
+MAX_QUESTION = 300  # characters of a typed question that are kept
+MAX_CITED = 12  # links and references sent along with a highlight that are kept
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -91,18 +93,15 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
             if data is None:
                 return
-            h = data.get("highlight") or {}
-            question = " ".join(str(data.get("question") or "").split())[:300]
-            cited = [{"url": str(c.get("url") or ""), "text": str(c.get("text") or "")} for c in h.get("cited") or [] if isinstance(c, dict)][:12]
-            highlight = finder.Highlight(
-                str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question, "paper" if data.get("mode") == "paper" else "web"
-            )
-            page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
+            page, highlight = _find_request(data)
         except (KeyError, ValueError, TypeError, AttributeError):
             return self._json(400, {"error": "expected {url, title, sections, highlight:{text}}"})
         if not (highlight.text or highlight.question) or not page.text:
             return self._json(400, {"error": "nothing highlighted or asked, or an empty page"})
+        self._stream(page, highlight)
 
+    def _stream(self, page: Page, highlight: finder.Highlight) -> None:
+        """One JSON object per line: the saved highlight's anchor, each card as it is ready, then done (or an error)."""
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
@@ -116,18 +115,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if highlight.text:  # a question typed with no highlight has no place on the page to save
                 section = page.section_containing(highlight.text)
-                line(
-                    {
-                        "anchor": graph.save_anchor(
-                            page.url,
-                            highlight.text,
-                            page.title,
-                            section.heading if section else "",
-                            highlight.prefix,
-                            highlight.suffix,
-                        )
-                    }
-                )
+                heading = section.heading if section else ""
+                line({"anchor": graph.save_anchor(page.url, highlight.text, page.title, heading, highlight.prefix, highlight.suffix)})
             for card in self.find(page, highlight):
                 line({"card": card.to_dict()})
             line({"done": True})
@@ -138,6 +127,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:
         print("aha:", fmt % args)
+
+
+def _find_request(data: dict) -> tuple[Page, finder.Highlight]:
+    """The page and the highlight of a /api/find body. Raises when the body is not shaped as this module's docstring says."""
+    h = data.get("highlight") or {}
+    question = " ".join(str(data.get("question") or "").split())[:MAX_QUESTION]
+    cited = [{"url": str(c.get("url") or ""), "text": str(c.get("text") or "")} for c in h.get("cited") or [] if isinstance(c, dict)][:MAX_CITED]
+    mode = "paper" if data.get("mode") == "paper" else "web"
+    highlight = finder.Highlight(str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question, mode)
+    return Page.build(data.get("url", ""), data.get("title", ""), data["sections"]), highlight
 
 
 def main() -> None:

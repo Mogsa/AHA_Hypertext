@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from typing import NewType
 
 _TRANSLATE = str.maketrans(
     {
@@ -37,10 +38,69 @@ def normalise(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+# Scripts written with no spaces between words (by the start of each character's Unicode name). Where a word
+# ends cannot be told there without a dictionary, so a quote in one of them may begin and end at any character.
+_UNSPACED_SCRIPTS = (
+    "CJK",
+    "HIRAGANA",
+    "KATAKANA",
+    "THAI",
+    "LAO",
+    "KHMER",
+    "MYANMAR",
+    "TIBETAN",
+    "YI ",
+    "TAI ",
+    "NEW TAI LUE",
+    "JAVANESE",
+    "BALINESE",
+    "TANGUT",
+)
+
+
+def _word_part(ch: str) -> str:
+    """What kind of word this character is part of: "letters" (accent marks count), "digits", or "" for none,
+    in a script that puts spaces between its words. Letters and digits make separate words, so the footnote
+    number that a page glues to a word ("result1") does not make "result" a piece of something longer."""
+    if unicodedata.name(ch, "").startswith(_UNSPACED_SCRIPTS):
+        return ""
+    if ch.isdecimal():
+        return "digits"
+    return "letters" if ch.isalnum() or unicodedata.category(ch).startswith("M") else ""
+
+
+def _one_word(a: str, b: str) -> bool:
+    """True if these two neighbouring characters belong to the same word."""
+    return _word_part(a) != "" and _word_part(a) == _word_part(b)
+
+
+def _cuts_a_word(text: str, start: int, end: int) -> bool:
+    """True if text[start:end] begins or ends part-way through a word."""
+    begins_inside = start > 0 and _one_word(text[start - 1], text[start])
+    ends_inside = end < len(text) and _one_word(text[end - 1], text[end])
+    return begins_inside or ends_inside
+
+
 def contains_quote(quote: str, source: str) -> bool:
-    """True if the quote is word for word inside the source."""
-    q = normalise(quote)
-    return bool(q) and q in normalise(source)
+    """True if the quote is word for word inside the source: the same words, whole, in the same order.
+    "he cat" is not in "the cat sat"; "the cat" is."""
+    q, text = normalise(quote), normalise(source)
+    at = text.find(q) if q else -1
+    while at >= 0:
+        if not _cuts_a_word(text, at, at + len(q)):
+            return True
+        at = text.find(q, at + 1)
+    return False
+
+
+# Words that passed the check against their source. To the type checker a plain string is not one, so a card
+# cannot be given a quote that skipped `checked_quote`; tests/test_boundaries.py keeps this the only place one is made.
+CheckedQuote = NewType("CheckedQuote", str)
+
+
+def checked_quote(quote: str, source: str) -> CheckedQuote | None:
+    """The quote, marked as checked, if it is word for word inside the source; otherwise None."""
+    return CheckedQuote(quote) if contains_quote(quote, source) else None
 
 
 @dataclass
@@ -90,8 +150,11 @@ class Page:
         return best
 
     def section_containing(self, quote: str) -> Section | None:
+        """The first section these characters are in. This only finds a place, so half a word will do
+        (a reader may highlight one); whether a quote may be shown is `contains_quote`'s question."""
+        needle = normalise(quote)
         for s in self.sections:
-            if contains_quote(quote, s.text):
+            if needle and needle in normalise(s.text):
                 return s
         return None
 

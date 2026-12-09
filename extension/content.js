@@ -22,7 +22,7 @@
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
-    let block = range.commonAncestorContainer;
+    let block = /** @type {Element} */ (range.commonAncestorContainer);
     if (block.nodeType !== Node.ELEMENT_NODE) block = block.parentElement;
     block = block?.closest(`${BLOCKS}, ${HEADINGS}, div, section, article`) || document.body;
 
@@ -74,12 +74,12 @@
       text = squash(text || "").slice(0, 300);
       if ((url || text.length > 20) && !out.some((c) => c.url === url && c.text === text)) out.push({ url, text });
     };
-    for (const link of block.querySelectorAll("a[href]")) {
+    for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (block.querySelectorAll("a[href]"))) {
       if (out.length >= 8) break;
       if (link.href.split("#")[0] !== here) { add(link.href, link.textContent); continue; }
       const entry = link.hash.length > 1 ? document.getElementById(decodeURIComponent(link.hash.slice(1))) : null;
       if (!entry || entry.contains(block)) continue;
-      const outside = [...entry.querySelectorAll("a[href]")].find((a) => /^https?:/.test(a.href) && a.href.split("#")[0] !== here);
+      const outside = [.../** @type {NodeListOf<HTMLAnchorElement>} */ (entry.querySelectorAll("a[href]"))].find((a) => /^https?:/.test(a.href) && a.href.split("#")[0] !== here);
       add(outside?.href || "", entry.textContent);
     }
     return out;
@@ -100,7 +100,7 @@
 
   // A paper's tab title is not always its title (on arXiv it can be a figure caption).
   const pageTitle = () =>
-    squash(document.querySelector("meta[name='citation_title']")?.content || document.querySelector("h1.ltx_title_document")?.textContent || "") || document.title;
+    squash(/** @type {HTMLMetaElement | null} */ (document.querySelector("meta[name='citation_title']"))?.content || document.querySelector("h1.ltx_title_document")?.textContent || "") || document.title;
 
   function pageSections() {
     const root = document.querySelector("article, main, [role='main']") || document.body;
@@ -151,9 +151,10 @@
   // map from each character back to where it is: [text node, offset, length],
   // or [element, -1, 0] for the characters of a formula's token (or a line break).
   // Characters are folded as the server folds them (NFKC, plain quotes and dashes).
+  /** @param {Element} [root] */
   function textIndex(root = document.body) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-      acceptNode: (n) => {
+      acceptNode: (/** @type {Element} */ n) => {
         if (n.nodeType === Node.ELEMENT_NODE) {
           if (n.matches(SKIP) && !n.closest(MATHS)) return NodeFilter.FILTER_REJECT;
           return n.tagName === "BR" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -184,7 +185,7 @@
         }
         continue; // the glyphs and the hidden TeX inside a formula are not read again
       }
-      const data = node.data;
+      const data = /** @type {Text} */ (node).data;
       for (let i = 0; i < data.length; ) {
         const ch = String.fromCodePoint(data.codePointAt(i));
         put(ch, [node, i, ch.length]);
@@ -266,8 +267,8 @@
     range.startContainer.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (canPaint()) {
       CSS.highlights.set("aha-flash", new Highlight(range));
-      clearTimeout(goTo.timer); // an earlier flash must not cut this one short
-      goTo.timer = setTimeout(() => CSS.highlights.delete("aha-flash"), 4000);
+      clearTimeout(/** @type {any} */ (goTo).timer); // an earlier flash must not cut this one short
+      /** @type {any} */ (goTo).timer = setTimeout(() => CSS.highlights.delete("aha-flash"), 4000);
     }
     return true;
   }

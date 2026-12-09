@@ -1,13 +1,16 @@
 {
   "name": "aha-hypertext-checks",
   "private": true,
-  "description": "Lint tools for the extension. The extension itself has no build step.",
+  "description": "Lint and type-check tools for the extension. The extension itself has no build step.",
   "scripts": {
     "lint": "biome check extension && stylelint \"extension/**/*.css\"",
-    "format": "biome format --write extension"
+    "format": "biome format --write extension",
+    "typecheck": "tsc -p jsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "stylelint": "18.2.0"
+    "@types/chrome": "0.3.10",
+    "stylelint": "18.2.0",
+    "typescript": "7.0.2"
   }
 }

@@ -4,11 +4,11 @@
 const SERVER = "http://127.0.0.1:8765";
 
 const $ = (id) => document.getElementById(id);
-const wordsEl = $("words"), findBtn = $("find"), statusEl = $("status"), backBtn = $("back");
+const wordsEl = $("words"), findBtn = /** @type {HTMLButtonElement} */ ($("find")), statusEl = $("status"), backBtn = $("back");
 const viewEl = $("view"), cardsEl = $("cards"), whereEl = $("where"), pagerEl = $("pager");
 const backlinksEl = $("group-backlinks"), trailEl = $("trail"), pdfBtn = $("open-pdf");
 const WHERE = { page: "In this page", elsewhere: "Elsewhere", own: "No quote found", answer: "Quick answer" };
-const questionEl = $("question"), modeBtn = $("mode"), skeletonEl = $("skeleton"), googleEl = $("google"), iconEl = $("favicon");
+const questionEl = /** @type {HTMLInputElement} */ ($("question")), modeBtn = $("mode"), skeletonEl = $("skeleton"), googleEl = /** @type {HTMLDetailsElement} */ ($("google")), iconEl = /** @type {HTMLImageElement} */ ($("favicon"));
 const modes = new Map(); // tab -> {url, detected: {paper, why}, chosen: "paper" | "web" | null}
 
 let selection = null; // {text, prefix, suffix}
@@ -91,7 +91,7 @@ function clearCards() {
 
 // Put card number `index` on screen and hide the others.
 function show(index) {
-  const all = [...cardsEl.children];
+  const all = /** @type {HTMLElement[]} */ ([...cardsEl.children]);
   if (!all.length) return;
   shown = Math.max(0, Math.min(index, all.length - 1));
   all.forEach((node, i) => { node.hidden = i !== shown; });
@@ -100,8 +100,8 @@ function show(index) {
   iconEl.hidden = !node.dataset.icon;
   if (node.dataset.icon) iconEl.src = `${chrome.runtime.getURL("/_favicon/")}?pageUrl=${encodeURIComponent(node.dataset.icon)}&size=16`;
   $("count").textContent = `${shown + 1} of ${all.length}`;
-  $("prev").disabled = shown === 0;
-  $("next").disabled = shown === all.length - 1;
+  /** @type {HTMLButtonElement} */ ($("prev")).disabled = shown === 0;
+  /** @type {HTMLButtonElement} */ ($("next")).disabled = shown === all.length - 1;
   pagerEl.hidden = all.length < 2;
   viewEl.hidden = false;
 }
@@ -153,7 +153,7 @@ function drawGoogle(card) {
     item.append(a);
     list.append(item);
   }
-  const chip = $("google-chip");
+  const chip = /** @type {HTMLIFrameElement} */ ($("google-chip"));
   chip.hidden = !card.extra?.chip;
   chip.srcdoc = card.extra?.chip ? `<base target="_blank">${card.extra.chip}` : "";
   googleEl.hidden = false;
@@ -311,7 +311,7 @@ async function refreshTrail() {
   for (let id = tab.id, seen = new Set(); steps.length < 12 && !seen.has(id); ) {
     seen.add(id);
     const key = `origin:${id}`;
-    const from = (await chrome.storage.session.get(key))[key];
+    const from = /** @type {{tabId: number} | undefined} */ ((await chrome.storage.session.get(key))[key]);
     if (!from) break;
     steps.unshift(from);
     id = from.tabId;

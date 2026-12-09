@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
+from typing import Literal
 
 import anthropic
 from anthropic.types import Message
@@ -207,16 +208,17 @@ def name_sources(system: str, prompt: str) -> str:
     return "".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
 
 
-FITS = ("answers", "partial", "no")
+Fit = Literal["answers", "partial", "no"]  # the explains-check's verdict on one quote
+FITS: tuple[Fit, ...] = ("answers", "partial", "no")
 
 
-def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -> list[str]:
+def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -> list[Fit]:
     """For each quote: does it explain the highlighted words (or answer the typed question)? "answers", "partial" or "no".
 
     Any failure (no reply, odd reply, API error) counts as "answers": the check
     may remove a card, so when the check itself breaks, nothing is removed.
     """
-    kept = ["answers"] * len(quotes)
+    kept: list[Fit] = ["answers"] * len(quotes)
     if not quotes or JUDGE_MODEL == "off":
         return kept
     listing = "\n".join(f"{i}. {q}" for i, q in enumerate(quotes, start=1))
@@ -252,9 +254,9 @@ def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -
     return parse_fits(reply, len(quotes))
 
 
-def parse_fits(reply: str, count: int) -> list[str]:
+def parse_fits(reply: str, count: int) -> list[Fit]:
     """Read lines like '2: partial'. A quote with no clear line keeps "answers"."""
-    fits = ["answers"] * count
+    fits: list[Fit] = ["answers"] * count
     for line in reply.splitlines():
         number, _, word = line.partition(":")
         number = number.strip().rstrip(".")

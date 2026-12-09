@@ -18,7 +18,7 @@ function fail(text) {
 }
 
 async function main() {
-  document.getElementById("original").href = file;
+  /** @type {HTMLAnchorElement} */ (document.getElementById("original")).href = file;
   if (!/^https?:\/\//.test(file)) return fail("AHA can only open PDFs that have a web address.");
   const tab = await chrome.tabs.getCurrent();
 
@@ -49,7 +49,7 @@ async function main() {
     for (const entry of seen) {
       if (!entry.isIntersecting) continue;
       draw.unobserve(entry.target);
-      entry.target.paint();
+      /** @type {any} */ (entry.target).paint();
     }
   }, { rootMargin: "1500px 0px" });
 
@@ -66,7 +66,7 @@ async function main() {
     layer.className = "textLayer";
     box.append(layer);
     pagesEl.append(box);
-    box.paint = async () => {
+    /** @type {any} */ (box).paint = async () => {
       const canvas = document.createElement("canvas");
       const sharp = page.getViewport({ scale: scale * (window.devicePixelRatio || 1) });
       canvas.width = sharp.width;

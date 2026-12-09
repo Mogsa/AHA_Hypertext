@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from typing import NewType
 
 _TRANSLATE = str.maketrans(
     {
@@ -41,6 +42,16 @@ def contains_quote(quote: str, source: str) -> bool:
     """True if the quote is word for word inside the source."""
     q = normalise(quote)
     return bool(q) and q in normalise(source)
+
+
+# Words that passed the check against their source. To the type checker a plain string is not one, so a card
+# cannot be given a quote that skipped `checked_quote`; tests/test_boundaries.py keeps this the only place one is made.
+CheckedQuote = NewType("CheckedQuote", str)
+
+
+def checked_quote(quote: str, source: str) -> CheckedQuote | None:
+    """The quote, marked as checked, if it is word for word inside the source; otherwise None."""
+    return CheckedQuote(quote) if contains_quote(quote, source) else None
 
 
 @dataclass

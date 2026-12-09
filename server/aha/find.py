@@ -28,15 +28,23 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
-from typing import Iterator
+from typing import Iterator, Literal, get_args
 
 from . import cache, excerpt, known, llm, sources, web
-from .text import Page, contains_quote, normalise, sentence_around
+from .text import CheckedQuote, Page, checked_quote, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
 MAX_OUTSIDE_PAGES = 5  # found by searching
 MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
 ENOUGH_KNOWN = 2  # pages from the author's citations and the model's own knowledge that make a web search unnecessary
+
+Group = Literal["page", "elsewhere", "own", "answer", "google"]
+QUOTE_GROUPS: tuple[Group, ...] = ("page", "elsewhere")  # cards in the other groups are in AHA's or Google's own words
+Mode = Literal["paper", "web"]
+
+
+class RuleBroken(AssertionError):
+    """A card that breaks one of AHA's rules was about to be shown. Always a bug in this server, never the reader's doing."""
 
 _SYSTEM = (
     "You help a reader who is stuck on some words in a text, or has a question about it. You point at real passages; "
@@ -55,7 +63,7 @@ class Highlight:
     # "text" is the link's words or the reference-list entry; "url" may be empty.
     cited: list[dict] = field(default_factory=list)
     question: str = ""  # typed by the reader; "text" may then be empty
-    mode: str = "web"  # "paper": the reader is in a paper, so papers are looked for first; "web": the open web first
+    mode: Mode = "web"  # "paper": the reader is in a paper, so papers are looked for first; "web": the open web first
 
     def describe(self) -> str:
         """The reader's request, for a prompt."""
@@ -73,8 +81,8 @@ class Highlight:
 
 @dataclass
 class Card:
-    group: str  # "page" | "elsewhere" | "own" | "answer" | "google"
-    quote: str  # exact words from the source ("" for group "own")
+    group: Group
+    quote: CheckedQuote | Literal[""]  # exact words from the source, checked; "" outside QUOTE_GROUPS
     pointer: str  # one line by the model
     source_title: str = ""
     section: str = ""
@@ -83,7 +91,15 @@ class Card:
     extra: dict = field(default_factory=dict)  # group "google" only: {"chip": html, "links": [{"uri","title"}]}
     source_kind: str = ""  # outside cards: "paper", "encyclopedia", "web page", ...
     cited: bool = False  # the author of the page being read linked or cited this source
-    fit: str = "answers"  # the check's verdict: "answers" or "partial" ("no" is never shown)
+    fit: llm.Fit = "answers"  # the check's verdict: "answers" or "partial" ("no" is never shown)
+
+    def __post_init__(self) -> None:
+        if self.group not in get_args(Group):
+            raise ValueError(f"no such card group: {self.group!r}")
+        if self.group in QUOTE_GROUPS and not self.quote:
+            raise ValueError(f"a {self.group!r} card needs a quote")
+        if self.group not in QUOTE_GROUPS and self.quote:
+            raise ValueError(f"a {self.group!r} card is in own words and cannot carry a quote")
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -106,13 +122,14 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
         own_sentence = sentence_around(page.text, f"{h.prefix}{h.text}{h.suffix}") or sentence_around(page.text, h.text)
     cards: list[Card] = []
     for p in llm.cite(_SYSTEM, [(page.title or "This page", page.text)], question):
-        if not contains_quote(p.quote, page.text):
+        quote = checked_quote(p.quote, page.text)
+        if quote is None:
             continue  # not word for word in the page: never shown
-        if own_sentence and normalise(p.quote) in own_sentence:
+        if own_sentence and normalise(quote) in own_sentence:
             continue  # the reader is already looking at it
-        section = page.section_containing(p.quote) or page.section_at(p.start)
+        section = page.section_containing(quote) or page.section_at(p.start)
         cards.append(
-            Card("page", p.quote, p.note, _short(page.title), section.heading if section else "", section.text if section else "", page.url)
+            Card("page", quote, p.note, _short(page.title), section.heading if section else "", section.text if section else "", page.url)
         )
     return checked(h, cards)[:MAX_CARDS]
 
@@ -265,14 +282,15 @@ def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
         if not 0 <= p.doc_index < len(outside):
             continue
         src, was_cited = outside[p.doc_index]
-        if not contains_quote(p.quote, src.text) or src.url in seen:
+        quote = checked_quote(p.quote, src.text)
+        if quote is None or src.url in seen:
             continue  # not word for word in the page we fetched: never shown
         seen.add(src.url)
-        section = src.section_containing(p.quote) or src.section_at(p.start)
+        section = src.section_containing(quote) or src.section_at(p.start)
         cards.append((
             p.doc_index,  # the documents are already in best-first order
             Card(
-                "elsewhere", p.quote, p.note, f"{web.site(src.url)}: {_short(src.title)}",
+                "elsewhere", quote, p.note, f"{web.site(src.url)}: {_short(src.title)}",
                 section.heading if section else "", section.text if section else "",
                 web.with_fragment(src.url, section.id if section else ""),
                 source_kind=web.kind(src.url)[0], cited=was_cited,
@@ -316,18 +334,36 @@ def google_answer(page: Page, h: Highlight) -> Card | None:
     return Card("google", "", found["text"], extra={"chip": found["chip"], "links": found["links"]}) if found else None
 
 
+def _still_true(page: Page, stored: list[dict]) -> list[dict]:
+    """The stored cards without any quote the page no longer says (the page may have changed since they were stored).
+    Empty when no quote card is left, so the caller finds afresh instead of showing an answer with nothing to check it."""
+    kept = [d for d in stored if d["group"] != "page" or contains_quote(d["quote"], page.text)]
+    return kept if any(d["group"] in QUOTE_GROUPS for d in kept) else []
+
+
+def _shown(card: Card, page: Page) -> Card:
+    """The last look before a card leaves. A card that breaks a rule here is a bug upstream, so it stops the Find
+    (the panel shows the error) instead of reaching the reader as if it were checked."""
+    if card.group == "page" and not contains_quote(card.quote, page.text):
+        raise RuleBroken(f"a quote said to be from this page is not on the page: {card.quote[:80]!r}")
+    if card.fit == "no":
+        raise RuleBroken(f"a quote the explains-check rejected was about to be shown: {card.quote[:80]!r}")
+    return card
+
+
 def find(page: Page, h: Highlight) -> Iterator[Card]:
     """Yield cards as they are ready. The same highlight asked again on the same page comes from the local store
-    (cache.py) and costs nothing; Google's card is never stored (its terms forbid it)."""
+    (cache.py) and costs nothing. A stored quote the page no longer says is left out; if that leaves no quote at
+    all, the highlight is found afresh. Google's card is never stored (its terms forbid it)."""
     k = cache.card_key(page.url, h.text, h.prefix, h.suffix, h.question, h.mode)
-    stored = cache.get("cards", k)
+    stored = _still_true(page, cache.get("cards", k) or [])
     if stored:
         for d in stored:
-            yield Card(**d)
+            yield _shown(Card(**d), page)
         return
     made: list[Card] = []
     for card in _find(page, h):
-        made.append(card)
+        made.append(_shown(card, page))
         yield card
     keep = [c.to_dict() for c in made if c.group != "google"]
     if any(c["group"] in ("page", "elsewhere") for c in keep):  # only a Find that found quotes is worth keeping

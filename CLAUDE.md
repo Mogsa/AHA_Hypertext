@@ -59,8 +59,23 @@ Lint (CI runs the same on every PR, see `.github/workflows/checks.yml`):
 
 ```bash
 cd server && uv run ruff check .. && uv run ruff format --check .. && uv run pyright
-cd .. && npm ci && npx biome lint extension && npx stylelint "extension/**/*.css"
+cd .. && npm ci && npx biome lint extension && npx stylelint "extension/**/*.css" && npm run typecheck
 ```
+
+`npm run typecheck` reads the extension's JS with the TypeScript checker (`jsconfig.json`; nothing is compiled).
+T0 runs it too, but only where `node_modules` is there, so today no CI job runs it: the tests job has no
+`npm ci` and the workflow is locked. Adding `npm run typecheck` to the lint job is Morgan's edit.
+
+Rules the tests keep, so you hear about a break at once (all in `server/tests/`, all part of T0):
+
+- `test_boundaries.py`: which module may import which (`LAYERS`), only `llm.py` talks to Claude, only `web.py`
+  and `sources.py` go on the network, a checked quote is made only in `text.py`, and no top-level name is unused.
+  A new module needs a line in `LAYERS`.
+- `test_card_rules.py`: a quote card needs a quote that went through `text.checked_quote`, an own-words card
+  cannot carry one, and `find.find` raises `RuleBroken` instead of showing a card that breaks a rule.
+- `test_contract.py`: the card fields, groups, verdicts, addresses and stream lines the extension uses are the
+  ones the server gives. Change one side and this names the other.
+- `test_text_properties.py`: the word-for-word check on hundreds of made-up texts (Hypothesis, same cases every run).
 
 `server/tests/test_manifest.py` pins the extension's permissions; changing it needs Morgan's yes.
 

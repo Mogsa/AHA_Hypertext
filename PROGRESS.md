@@ -18,9 +18,19 @@ Keep each entry to: what changed, what is half done, what to run first.
 - Behaviour that changed: a stored page quote the page no longer says is left
   out of what the store serves; only when no stored quote is left is a fresh
   Find paid for. Before, the stale quote was shown.
-- Found, not fixed (Morgan's call, pinned as expected failures in
-  `test_text_properties.py`): a piece of a word counts as a quote ("he cat" in
-  "the cat sat"); a soft hyphen between a letter and its accent hides the word.
+- The quote check now wants whole words (Morgan said yes): "he cat" is no
+  longer found in "the cat sat". A word is a run of letters or a run of
+  digits, so a footnote number glued to a word ("result1") does not hide it.
+  Scripts with no spaces between words (`_UNSPACED_SCRIPTS` in `text.py`) are
+  left as they were. Finding where a highlight sits (`section_containing`) is
+  unchanged. Tests: `test_quote_whole_words.py`. Not measured: how many real
+  cards this drops. Known to be dropped now: a quote ending where the page
+  glued two words together ("Read moreAbout us"), a quote cut mid-word by
+  `excerpt.pick`'s budget, and a Korean stem without its particle.
+  The old expected-failure test for this in `test_text_properties.py` now
+  passes; its mark is Morgan's to remove (the file is locked).
+- Found, not fixed (pinned as an expected failure in the same file): a soft
+  hyphen between a letter and its accent hides the word.
 - Half done: `find._outside_pages_searched` is still 90 lines; left alone
   because find.py is being changed on another branch (see `ruff.toml`). No CI
   job runs the JS type check (the workflow is locked). Mutation testing was a

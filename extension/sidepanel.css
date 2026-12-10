@@ -28,7 +28,8 @@ p { margin: 0; }
 .bar { display: flex; gap: 8px; align-items: center; padding: 12px 16px 0; font-size: 12px; line-height: 16px; color: var(--soft); }
 .bar img { border-radius: 3px; }
 .site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.original { color: var(--soft); }
+.original { color: var(--soft); text-decoration: none; }
+.original::after { content: " ↗"; }
 .original:hover { color: var(--text); }
 #reader-status { padding: 8px 16px 0; }
 .doc { padding: 8px 16px 24px; font: 15px/23px var(--serif); }
@@ -39,16 +40,20 @@ p { margin: 0; }
 ::highlight(aha-saved) { text-decoration: underline; text-decoration-color: var(--mark); text-decoration-thickness: 2px; }
 ::highlight(aha-flash) { background-color: var(--in-wash); color: inherit; }
 
-/* Home: nothing followed yet. */
-.home { padding: 16px; display: grid; gap: 12px; }
-.hint { color: var(--soft); }
-.hint .in, .hint .out { font-weight: 600; padding: 0 4px; border-radius: 4px; }
-.hint .in { color: var(--in); background: var(--in-wash); }
-.hint .out { color: var(--out); background: var(--out-wash); }
-.came { display: grid; gap: 8px; }
-.came-line { font-size: 13px; line-height: 20px; color: var(--soft); overflow-wrap: anywhere; }
+/* Home: nothing followed yet. A small picture of the two buttons, one sentence. */
+.home { padding: 24px 16px; display: grid; gap: 24px; }
+.empty { display: grid; justify-items: center; gap: 12px; padding: 24px 8px; text-align: center; }
+.demo { display: flex; padding: 2px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--pop-edge), 0 4px 12px var(--pop-shadow); font: 600 12px/16px var(--sans); }
+.demo span { display: flex; gap: 4px; align-items: center; height: 24px; padding: 0 10px; }
+.demo span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.demo .in, .hint .in { color: var(--in); }
+.demo .out, .hint .out { color: var(--out); }
+.hint { max-width: 260px; color: var(--soft); }
+.hint .in, .hint .out { font-weight: 600; }
+.came { display: grid; gap: 4px; }
+.came-line { display: block; width: 100%; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 20px; color: var(--soft); overflow-wrap: anywhere; }
+.came-line:hover { background: var(--bg); }
 .came-line .words { font-family: var(--serif); color: var(--text); }
-.came-line:hover .words { color: var(--out); }
 
 footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 16px; background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--soft); }
 footer button:hover { color: var(--text); }

@@ -107,7 +107,7 @@
       if (!rects.length) return;
       if (snap && state && snap.highlight.text === highlight.text && snap.highlight.prefix === highlight.prefix) return;
       close();
-      snap = { highlight, rects: rects.map((r) => ({ left: r.left + scrollX, top: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY })) };
+      snap = { highlight, rects: rects.map((r) => ({ left: r.left + scrollX, top: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY })), column: column(sel.getRangeAt(0)) };
       placeChips();
     }
 
@@ -119,17 +119,42 @@
     document.addEventListener("mousedown", (e) => { if (state && !inside(e.target)) { close(); hideChips(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (state || !chips.hidden)) { close(); hideChips(); } });
 
+    // The reading column the selection sits in: the nearest block wide enough to
+    // read in. The answer lines up with it, the way a footnote lines up with its text.
+    function column(range) {
+      let node = range.startContainer;
+      if (node.nodeType !== 1) node = node.parentElement;
+      for (let n = node; n && n !== document.documentElement; n = n.parentElement) {
+        const style = getComputedStyle(n);
+        if (style.display.startsWith("inline") || style.display === "contents") continue;
+        const r = n.getBoundingClientRect();
+        if (r.width >= 300 || n === document.body) {
+          const pad = parseFloat(style.paddingLeft) || 0;
+          const size = Math.min(19, Math.max(15, parseFloat(getComputedStyle(node).fontSize) || 16));
+          return { left: r.left + pad + scrollX, width: r.width - pad - (parseFloat(style.paddingRight) || 0), size };
+        }
+      }
+      return null;
+    }
+
     function placeChips() {
       const last = snap.rects[snap.rects.length - 1];
+      const first = snap.rects[0];
       const wide = document.documentElement.clientWidth + scrollX;
+      chips.hidden = false;
+      scheme();
+      const w = chips.offsetWidth || 104, h = chips.offsetHeight || 28;
       // Just above the end of the selection, so the line being read stays uncovered.
-      let left = last.right - 8, top = last.top - 28;
-      if (left + 84 > wide) left = Math.max(scrollX + 4, wide - 88);
-      if (top < scrollY + 2) top = last.bottom + 4;
+      let left = last.right - 4, top = last.top - h - 6;
+      if (top < scrollY + 2) {
+        // No room above: beside the selection, on its own line, never over the answer below.
+        top = last.top + (last.bottom - last.top - h) / 2;
+        left = last.right + 6;
+        if (left + w > wide - 4) left = first.left - w - 6;
+      }
+      left = Math.max(scrollX + 4, Math.min(left, wide - w - 4));
       chips.style.left = `${left}px`;
       chips.style.top = `${top}px`;
-      scheme();
-      chips.hidden = false;
       inChip.setAttribute("aria-pressed", "false");
       outChip.setAttribute("aria-pressed", "false");
     }
@@ -210,12 +235,15 @@
       pop.className = `pop ${s.dir}`;
       pop.dataset.status = s.status; // loading | more | done | none | error (read by the walk in browser_test/walk.py)
       pop.setAttribute("aria-label", s.dir === "in" ? "Where this text explains it" : "What other sources say");
+      const head = el("div", "head");
       const body = el("div", "body");
       const foot = el("div", "foot");
       const card = s.cards[s.at];
+      const dir = (text) => el("span", "dir", text);
 
       if (card && card.group === "own") {
-        body.append(el("p", "label", "AHA's own words. No source had a checked quote, so check this."), el("p", "", card.pointer));
+        head.append(el("span", "source", "AHA's own words. No source had a checked quote, so check this."));
+        body.append(el("p", "say", card.pointer));
       } else if (card) {
         const views = levels(card);
         const level = Math.min(s.level, views.length - 1);
@@ -227,14 +255,14 @@
         if (card.pointer) quote.title = card.pointer;
         body.append(quote);
 
-        const where = card.group === "page"
-          ? ["In this text", card.section].filter(Boolean).join(" · ")
-          : ["Out", card.source_title || hostOf(card.url)].filter(Boolean).join(" · ");
-        const source = el("span", "source", where);
+        const from = card.group === "page" ? card.section : card.source_title || hostOf(card.url);
+        const source = el("span", "source");
+        source.append(dir(card.group === "page" ? "In this text" : "Out"));
+        if (from) source.append(` · ${from}`);
         if (card.pointer) source.title = card.pointer;
         if (card.cited) source.append(" · cited here");
         if (card.fit === "partial") source.append(" · ", el("span", "partial", "may only partly explain it"));
-        foot.append(source);
+        head.append(source);
         if (s.cards.length > 1 || s.status === "more") {
           const pager = el("span", "pager");
           const prev = el("button", "act", "‹");
@@ -246,10 +274,8 @@
           prev.onclick = () => { s.at--; s.level = 0; draw(); };
           next.onclick = () => { s.at++; s.level = 0; draw(); };
           pager.append(prev, el("span", "count", `${s.at + 1} of ${s.cards.length}`), next);
-          foot.append(pager);
+          head.append(pager);
         }
-        if (level > 0) foot.append(button("act fold", "Fold", () => zoom(-1)));
-        if (level < views.length - 1) foot.append(button("act stretch", "Stretch", () => zoom(1)));
         if (card.group === "page") {
           foot.append(button("act go", "Go there", async () => {
             await saveLink(card, s.page);
@@ -264,15 +290,25 @@
             hideChips();
           }));
         }
-      } else if (s.status === "loading") {
-        body.append(el("p", "wait", s.dir === "in" ? "Looking in this text…" : "Looking outside this text…"));
-      } else if (s.status === "none" && s.dir === "in") {
-        body.append(el("p", "say", "Not in this text. The author does not explain this anywhere else here."));
-        foot.append(button("act", "Look outside", () => ask("out")));
-      } else if (s.status === "none") {
-        body.append(el("p", "say", "Nothing outside this text explains it with a quote AHA could check."));
-      } else if (s.status === "error") {
-        body.append(el("p", "error", s.message || "Something went wrong."));
+        if (level > 0) foot.append(button("act fold", "Fold", () => zoom(-1)));
+        if (level < views.length - 1) foot.append(button("act stretch", "Stretch", () => zoom(1)));
+      } else {
+        const source = el("span", "source");
+        source.append(dir(s.dir === "in" ? "In this text" : "Out"));
+        head.append(source);
+        if (s.status === "loading") {
+          source.append(el("span", "wait", s.dir === "in" ? " · Looking in this text…" : " · Looking outside this text…"));
+          const bars = el("div", "skeleton");
+          bars.append(el("i"), el("i"));
+          body.append(bars);
+        } else if (s.status === "none" && s.dir === "in") {
+          body.append(el("p", "say", "Not in this text. The author does not explain this anywhere else here."));
+          foot.append(button("act go", "Look outside", () => ask("out")));
+        } else if (s.status === "none") {
+          body.append(el("p", "say", "Nothing outside this text explains it with a quote AHA could check."));
+        } else if (s.status === "error") {
+          body.append(el("p", "error", s.message || "Something went wrong."));
+        }
       }
 
       // The typed question: the reader's guess or question, out of the way until asked for.
@@ -293,7 +329,8 @@
 
       const x = button("close", "×", () => { close(); hideChips(); });
       x.setAttribute("aria-label", "Close");
-      pop.replaceChildren(body, foot, form, x);
+      head.append(x);
+      pop.replaceChildren(head, body, foot, form);
       if (!foot.children.length) foot.remove();
       place();
     }
@@ -306,11 +343,16 @@
     function place() {
       scheme();
       const s = state;
-      const width = Math.min(520, document.documentElement.clientWidth - 24);
+      const view = document.documentElement.clientWidth;
+      const col = s.snap.column;
+      const width = Math.min(560, view - 24, Math.max(320, col ? col.width : 520));
       const lineBottom = Math.max(...s.snap.rects.map((r) => r.bottom));
       const first = s.snap.rects[0];
-      const left = Math.max(scrollX + 12, Math.min(first.left, scrollX + document.documentElement.clientWidth - width - 12));
+      // Line up with the reading column, the way a footnote lines up with its text.
+      let left = col ? col.left : first.left;
+      left = Math.max(scrollX + 12, Math.min(left, scrollX + view - width - 12));
       pop.style.width = `${width}px`;
+      pop.style.setProperty("--quote-size", `${col?.size || 16}px`); // the quote reads at the page's own size
       pop.style.left = `${left}px`;
       pop.style.top = `${lineBottom + 8}px`;
       pop.hidden = false;

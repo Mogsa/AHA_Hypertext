@@ -28,7 +28,10 @@
 
   <!-- Nothing followed yet: how to start, and what is already known about this page. -->
   <section id="home" class="home">
-    <p class="hint">Select words on the page. Press <span class="in">in</span> to see where the text itself explains them, or <span class="out">out</span> for what other sources say.</p>
+    <div class="empty">
+      <div class="demo" aria-hidden="true"><span class="in">in</span><span class="out">out</span></div>
+      <p class="hint">Select words on the page, then press <span class="in">in</span> to see where the text itself explains them, or <span class="out">out</span> for what other sources say.</p>
+    </div>
     <div id="came" class="came" hidden></div>
     <p id="status" class="status"></p>
     <button id="open-pdf" class="primary" hidden></button>

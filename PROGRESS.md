@@ -119,3 +119,11 @@ Keep each entry to: what changed, what is half done, what to run first.
   check ("the first card arrives within 2.5 s") is not in walk.py yet.
 - Half done: lint and CI, hooks, the design layer and T2 follow as separate PRs.
 - Run first: `python3 tools/verify.py`.
+
+## Design pass on the in/out UI (10 Dec, PR 8)
+- Compared light and dark shots with Gwern popups, Wikipedia page previews and Matuschak's stacked notes (references and side-by-sides in project files aha/design-review/).
+- Chips are now one segmented pill (dot + in / out), starting at the end of the selection; beside the line when there is no room above.
+- The answer lines up with the reading column, reads at the page's own font size, has a quiet head line (direction, source, pager, close), the quote as hero, then one filled action and quiet Stretch/Fold/Ask. Loading shows skeleton lines.
+- Side panel: home shows a small picture of the two buttons and one sentence; came-from lines are list rows; "Open original ↗" is quieter.
+- Not changed: the answer still floats over the text below (like Wikipedia previews) rather than pushing it down; in-flow pop-ins were judged too risky on other people's DOM and would break the under-the-line check.
+- New screenshot shots are NEW (no baselines); map-light/dark DIFF from the earlier port. Morgan accepts baselines.

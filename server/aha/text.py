@@ -43,6 +43,37 @@ def contains_quote(quote: str, source: str) -> bool:
     return bool(q) and q in normalise(source)
 
 
+_FORMULA = re.compile(r"\$[^$\n]{1,800}?\$")
+_TEX_SIGN = re.compile(r"[\\{}^_]")
+
+
+def whole_formulas(quote: str, source: str) -> str:
+    """The quote without a formula cut in half at either end.
+
+    Pages read with maths carry each formula as one $TeX$ token. A model can start or
+    end a quote in the middle of one ("}$ Here the covariance..."), which reads badly and
+    cannot be found again on the page. Trimming only ever shortens the quote, so the
+    result is still word for word in the source. Returns the quote unchanged when there
+    is nothing to trim, or when trimming would leave almost nothing."""
+    q, src = normalise(quote), normalise(source)
+    i = src.find(q)
+    if i < 0 or "$" not in q:
+        return quote
+    j = i + len(q)
+    start, end = i, j
+    for m in _FORMULA.finditer(src):
+        if not _TEX_SIGN.search(m.group()):
+            continue  # "$5 and $10": money, not maths
+        if m.start() < start < m.end():
+            start = m.end()
+        if m.start() < end < m.end():
+            end = m.start()
+    if (start, end) == (i, j):
+        return quote
+    trimmed = src[start:end].strip()
+    return trimmed if len(trimmed) >= 20 else quote
+
+
 @dataclass
 class Section:
     heading: str

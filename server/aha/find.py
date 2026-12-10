@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Iterator
 
 from . import cache, excerpt, known, llm, sources, web
-from .text import Page, contains_quote, normalise, sentence_around
+from .text import Page, contains_quote, normalise, sentence_around, whole_formulas
 
 MAX_CARDS = 3  # per group
 PLACES = 8  # places the small model may point at outside the page, before the pick step keeps MAX_CARDS
@@ -116,6 +116,7 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
         for p in llm.cite(_SYSTEM, [(page.title or "This page", text)], question):
             if not contains_quote(p.quote, page.text):
                 continue  # not word for word in the page: never shown
+            p.quote = whole_formulas(p.quote, page.text)
             if own_sentence and normalise(p.quote) in own_sentence:
                 continue  # the reader is already looking at it
             section = page.section_containing(p.quote) or page.section_at(p.start)
@@ -293,6 +294,7 @@ def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
         if not contains_quote(p.quote, src.text) or src.url in seen:
             continue  # not word for word in the page we fetched: never shown
         seen.add(src.url)
+        p.quote = whole_formulas(p.quote, src.text)
         section = src.section_containing(p.quote) or src.section_at(p.start)
         cards.append((
             p.doc_index,  # the documents are already in best-first order

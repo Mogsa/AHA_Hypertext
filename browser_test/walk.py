@@ -32,6 +32,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -54,6 +55,28 @@ MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 def squash(s):
     return " ".join((s or "").split())
+
+
+# Select a phrase the way a reader would: its first visible appearance in the text, then let go
+# of the mouse. window.find can stop on a hidden table of contents (arXiv's HTML has one) and
+# leave an empty selection there, so it moves on to the next match, as a reader's eye would.
+SELECT = """p => {
+  const hidden = (n) => (n.nodeType === 1 ? n : n.parentElement)?.closest("nav, aside, footer, [hidden], [aria-hidden='true']");
+  let ok = false;
+  for (let i = 0; i < 20 && window.find(p, false, false, true); i++) {
+    const sel = getSelection();
+    if (sel.toString().trim() && !hidden(sel.anchorNode)) { ok = true; break; }
+  }
+  document.dispatchEvent(new MouseEvent("mouseup", {bubbles: true}));
+  return ok && getSelection().toString();
+}"""
+
+
+# The first run of plain words in a quote: a formula is $TeX$ in a quote but drawn glyphs on the
+# page, so the two can only be compared outside the formulas.
+def words_only(quote: str) -> str:
+    runs = [squash(r) for r in re.split(r"\$[^$]*\$", quote)]
+    return next((r for r in runs if len(r.split()) >= 3), squash(quote))
 
 
 class Report:
@@ -207,7 +230,7 @@ def main():
             page.bring_to_front()
             page.evaluate("getSelection().removeAllRanges()")
             selected = page.evaluate(
-                "p => { const ok = window.find(p, false, false, true) && getSelection().toString(); document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); return ok; }",
+                SELECT,
                 phrase,
             )
             shown = selected and until(
@@ -290,13 +313,13 @@ def main():
                 page.locator(".pop button:text('Go there')").click()
                 landed = until(page, f"({FLASH}).replace(/\\s+/g, ' ').trim()", 6)
                 report.add(
-                    hop, "Go there lands on the quote in the page", bool(landed) and squash(here.quote)[:40] in squash(landed), squash(landed or "")[:60]
+                    hop, "Go there lands on the quote in the page", bool(landed) and words_only(here.quote)[:40] in squash(landed), squash(landed or "")[:60]
                 )
 
             # Out from the same selection: select it again (Go there may have moved the page) and press out.
             page.evaluate("getSelection().removeAllRanges()")
             page.evaluate(
-                "p => { window.find(p, false, false, true); document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); }",
+                SELECT,
                 phrase,
             )
             until(page, "(() => { const c = document.querySelector('aha-pop')?.shadowRoot.querySelector('.chips'); return c && !c.hidden; })()", 6)

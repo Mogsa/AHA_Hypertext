@@ -8,6 +8,17 @@
 // from the quote to its paragraph to its section; Fold goes back one level.
 // An outside answer has Follow, which opens the source in the side panel.
 //
+// Ideas taken from other tools (docs/steal.md has the sources and pictures):
+//   - Apple's Look Up: the asked words stay marked in the direction's colour,
+//     and the answer has a small notch pointing at them.
+//   - Apple's Look Up again: once the answer is open, the in/out pill moves into
+//     its first line, so switching direction happens where the eyes already are.
+//   - ScholarPhi and Chrome's find bar: every place this text explains it is a
+//     tick on a thin rail at the window's right edge, with the reader's saved
+//     marks beside them, the way Hypothesis shows annotations off screen.
+//   - Linear and Superhuman: single keys. I and O ask, Enter does the filled
+//     action, S stretches, the arrow keys page, Escape closes.
+//
 // Shared by web pages (content.js), AHA's PDF reader, and the side panel's
 // reader view. Each caller says how to read its page and what Go there and
 // Follow mean there:
@@ -19,6 +30,8 @@
 //     goThere(card): Promise<boolean> | boolean
 //     follow(card, asked): void      asked = {anchor, highlight, page}
 //     saved(): void                  a highlight or link was saved; repaint the marks
+//     where?(card): number | null    where a card from this text sits, as a page y (for the rail)
+//     marks?(): number[]             the page y of each mark the reader saved here
 //   })
 (() => {
   if (window.AHA_POP) return;
@@ -71,13 +84,16 @@
     chips.hidden = true;
     const inChip = el("button", "chip in", "in");
     const outChip = el("button", "chip out", "out");
-    inChip.title = "Push in: where does this text explain it?";
-    outChip.title = "Pop out: what do other sources say?";
+    inChip.title = "Push in (I): where does this text explain it?";
+    outChip.title = "Pop out (O): what do other sources say?";
     chips.append(inChip, outChip);
     const pop = el("div", "pop");
     pop.hidden = true;
     pop.setAttribute("role", "dialog");
-    root.append(style, chips, pop);
+    const rail = el("div", "rail");
+    rail.hidden = true;
+    rail.setAttribute("aria-label", "Where this text explains it");
+    root.append(style, chips, pop, rail);
     document.documentElement.append(host); // outside <body>, so the page's text (and AHA's reading of it) never includes it
 
     let snap = null; // {highlight, rects}: the selection the chips belong to
@@ -107,7 +123,12 @@
       if (!rects.length) return;
       if (snap && state && snap.highlight.text === highlight.text && snap.highlight.prefix === highlight.prefix) return;
       close();
-      snap = { highlight, rects: rects.map((r) => ({ left: r.left + scrollX, top: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY })), column: column(sel.getRangeAt(0)) };
+      snap = {
+        highlight,
+        range: sel.getRangeAt(0).cloneRange(),
+        rects: rects.map((r) => ({ left: r.left + scrollX, top: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY })),
+        column: column(sel.getRangeAt(0)),
+      };
       placeChips();
     }
 
@@ -118,6 +139,8 @@
     document.addEventListener("selectionchange", () => { if (!state) soon(); });
     document.addEventListener("mousedown", (e) => { if (state && !inside(e.target)) { close(); hideChips(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (state || !chips.hidden)) { close(); hideChips(); } });
+    document.addEventListener("keydown", keys);
+    addEventListener("resize", () => { if (state) drawRail(); });
 
     // The reading column the selection sits in: the nearest block wide enough to
     // read in. The answer lines up with it, the way a footnote lines up with its text.
@@ -173,8 +196,50 @@
       state = { dir, snap, cards: [], at: 0, level: 0, anchor: null, question: question ?? keep, status: "loading", message: "", port: null };
       inChip.setAttribute("aria-pressed", String(dir === "in"));
       outChip.setAttribute("aria-pressed", String(dir === "out"));
+      hold(snap.range, dir);
       draw();
       run(state);
+    }
+
+    // The asked words stay marked in the direction's colour while the answer is
+    // open (Apple's Look Up turns the word yellow), and the blue selection goes,
+    // so nothing else on the page looks chosen.
+    const canHold = () => Boolean(window.CSS?.highlights && window.Highlight);
+    function hold(range, dir) {
+      if (!canHold() || !range) return;
+      CSS.highlights.delete(dir === "in" ? "aha-asked-out" : "aha-asked-in");
+      CSS.highlights.set(`aha-asked-${dir}`, new Highlight(range));
+      getSelection()?.removeAllRanges();
+    }
+    function letGo() {
+      if (!canHold()) return;
+      CSS.highlights.delete("aha-asked-in");
+      CSS.highlights.delete("aha-asked-out");
+    }
+
+    // ---- keys (Linear, Superhuman): one letter each, never while typing ------
+    function typing(target) {
+      for (let n = target; n; n = n.parentNode || n.host) {
+        if (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.nodeName || "")) return true;
+      }
+      return false;
+    }
+    function keys(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const path = e.composedPath?.()[0] || e.target;
+      if (typing(path)) return;
+      const open = state && !pop.hidden;
+      if (!snap || (chips.hidden && !open)) return;
+      const key = e.key.toLowerCase();
+      const press = (b) => { if (b && !b.disabled) { e.preventDefault(); b.click(); } };
+      if (key === "i") press(inChip);
+      else if (key === "o") press(outChip);
+      else if (!open) return;
+      else if (e.key === "Enter") press(pop.querySelector(".go"));
+      else if (key === "s") press(pop.querySelector(".stretch"));
+      else if (key === "f") press(pop.querySelector(".fold"));
+      else if (e.key === "ArrowRight") press(pop.querySelector(".pager .next"));
+      else if (e.key === "ArrowLeft") press(pop.querySelector(".pager .prev"));
     }
 
     async function run(mine) {
@@ -209,7 +274,26 @@
       if (state) try { state.port?.disconnect(); } catch { /* already closed */ }
       state = null;
       pop.hidden = true;
+      undock();
       pop.replaceChildren();
+      rail.hidden = true;
+      rail.replaceChildren();
+      letGo();
+    }
+
+    // The pill lives at the selection until an answer opens, then moves into the
+    // answer's first line (Apple's Look Up keeps its Dictionary / Wikipedia
+    // switch inside the panel), so there is one object on the page, not two.
+    function dock(head) {
+      chips.classList.add("docked");
+      chips.hidden = false;
+      chips.style.left = chips.style.top = "";
+      head.prepend(chips);
+    }
+    function undock() {
+      if (!chips.classList.contains("docked")) return;
+      chips.classList.remove("docked");
+      root.insertBefore(chips, pop);
     }
 
     function zoom(by) {
@@ -258,17 +342,17 @@
         const from = card.group === "page" ? card.section : card.source_title || hostOf(card.url);
         const source = el("span", "source");
         source.append(dir(card.group === "page" ? "In this text" : "Out"));
-        if (from) source.append(` · ${from}`);
+        if (from) source.append(el("span", "sep", " · "), from);
         if (card.pointer) source.title = card.pointer;
         if (card.cited) source.append(" · cited here");
         if (card.fit === "partial") source.append(" · ", el("span", "partial", "may only partly explain it"));
         head.append(source);
         if (s.cards.length > 1 || s.status === "more") {
           const pager = el("span", "pager");
-          const prev = el("button", "act", "‹");
-          const next = el("button", "act", "›");
-          prev.setAttribute("aria-label", "Previous answer");
-          next.setAttribute("aria-label", "Next answer");
+          const prev = el("button", "act prev", "‹");
+          const next = el("button", "act next", "›");
+          prev.setAttribute("aria-label", "Previous answer (left arrow)");
+          next.setAttribute("aria-label", "Next answer (right arrow)");
           prev.disabled = s.at === 0;
           next.disabled = s.at >= s.cards.length - 1;
           prev.onclick = () => { s.at--; s.level = 0; draw(); };
@@ -328,11 +412,52 @@
       if (form.hidden && s.status !== "loading") foot.append(button("act ask-open", "Ask", () => { s.asking = true; draw(); pop.querySelector("input")?.focus(); }));
 
       const x = button("close", "×", () => { close(); hideChips(); });
-      x.setAttribute("aria-label", "Close");
+      x.setAttribute("aria-label", "Close (Escape)");
       head.append(x);
+      const go = foot.querySelector(".go");
+      if (go) { go.title = "Enter"; go.append(el("kbd", "", "↵")); }
+      foot.querySelector(".stretch")?.setAttribute("title", "S");
+      foot.querySelector(".fold")?.setAttribute("title", "F");
+      undock();
       pop.replaceChildren(head, body, foot, form);
+      dock(head);
       if (!foot.children.length) foot.remove();
       place();
+      drawRail();
+    }
+
+    // ---- the rail: every place this text explains it, and the reader's marks --
+    // A thin strip at the window's right edge, like the ticks Chrome's find bar
+    // draws in the scrollbar. Teal ticks are the places push in found (the one
+    // shown is longer); grey is where the reader asked; amber are saved marks.
+    function drawRail() {
+      rail.replaceChildren();
+      const s = state;
+      rail.hidden = true;
+      if (s?.dir !== "in" || !opts.where) return;
+      const total = Math.max(document.documentElement.scrollHeight, 1);
+      const tall = innerHeight;
+      const y = (pageY) => `${Math.round(Math.max(0, Math.min(1, pageY / total)) * (tall - 8)) + 4}px`;
+      const places = s.cards.map((card, i) => [i, card.group === "page" ? opts.where(card) : null]).filter(([, at]) => at != null);
+      if (!places.length) return;
+      for (const at of opts.marks?.() || []) {
+        const mark = el("i", "tick mark");
+        mark.style.top = y(at);
+        rail.append(mark);
+      }
+      const here = el("i", "tick here");
+      here.style.top = y(s.snap.rects[0].top);
+      rail.append(here);
+      for (const [i, at] of places) {
+        const tick = el("button", i === s.at ? "tick place now" : "tick place");
+        tick.style.top = y(at);
+        tick.title = `${i + 1} of ${s.cards.length}: ${(s.cards[i].section || "").trim() || "this text"}`;
+        tick.setAttribute("aria-label", tick.title);
+        tick.onmousedown = (e) => e.preventDefault();
+        tick.onclick = () => { s.at = i; s.level = 0; draw(); };
+        rail.append(tick);
+      }
+      rail.hidden = false;
     }
 
     // Dark only where the page itself is drawn dark (or allows it): a dark box on a light page is jarring.
@@ -354,7 +479,11 @@
       pop.style.width = `${width}px`;
       pop.style.setProperty("--quote-size", `${col?.size || 16}px`); // the quote reads at the page's own size
       pop.style.left = `${left}px`;
-      pop.style.top = `${lineBottom + 8}px`;
+      pop.style.top = `${lineBottom + 10}px`;
+      // The notch points at the asked words on the line just above (Apple's popovers, Wikipedia's previews).
+      const last = s.snap.rects.filter((r) => r.bottom === lineBottom).pop() || first;
+      const aim = (last.left + last.right) / 2 - left;
+      pop.style.setProperty("--notch-x", `${Math.round(Math.max(16, Math.min(width - 28, aim - 6)))}px`);
       pop.hidden = false;
     }
 

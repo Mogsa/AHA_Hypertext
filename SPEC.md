@@ -19,42 +19,52 @@ with stand-ins (`browser_test/run.py`), **T2** real Claude on real pages
 
 ## Requirements
 
-**R1. Highlight reaches the panel.** WHEN the reader selects words on a web
-page, a PDF in AHA's reader, or a formula, THE panel SHALL show the selected
-words, with any formula read whole as TeX.
+**R1. A selection shows the two buttons.** WHEN the reader selects words on a
+web page, a PDF in AHA's reader, or a source in the side panel, THE extension
+SHALL show two buttons at the selection, in (push in) and out (pop out), and
+SHALL send the selected words, with any formula read whole as TeX, when one is
+pressed.
 
 **R2. Quotes are real.** THE server SHALL show a quote only if, after the
 same whitespace, quote-mark and TeX normalisation, it is word for word in the
 text of the source it names (the reader's page, or a page the server fetched
 itself).
 
-**R3. Find.** WHEN the reader highlights words or types a question and
-presses Find (or Alt+A), THE panel SHALL show at least one card, one card at a
-time, with the checked quote before the model's one-line pointer, and the
-first card within 2.5 s.
+**R3. Push in and pop out.** WHEN the reader presses in, THE extension SHALL
+show under the selected line a checked quote from the same text, or say that
+the text does not explain it. WHEN the reader presses out, it SHALL show a
+checked quote from outside sources. One answer is shown at a time, the quote
+first and then one line saying where it is from, and the first answer within
+2.5 s.
 
-**R4. Two groups.** THE panel SHALL keep cards from "In this page" and from
-"Elsewhere" as separate, labelled groups, and each Elsewhere card SHALL name
-its site and the kind of source it is.
+**R4. Two directions.** THE answers to in SHALL come only from the text being
+read, and the answers to out only from other sources; each out answer SHALL
+name its site, and say so when the page's author cited it.
 
-**R5. Stretch.** WHEN the reader presses Stretch on a card, THE card SHALL
-unfold the full section around the quote, with the quote marked, in place.
+**R5. Stretch.** WHEN the reader presses the same button again, or Stretch,
+THE answer SHALL widen one level in place, from the quote to its paragraph to
+its section, with the quote marked; Fold SHALL narrow it one level.
 
-**R6. Follow and Back.** WHEN the reader presses Follow, THE extension SHALL
-open the source at the passage and flash it, save a two-way link, list that
-link on the far page, and offer Back to the words the reader left.
+**R6. Follow and Back.** WHEN the reader presses Go there on an in answer,
+THE extension SHALL scroll to the passage and flash it. WHEN the reader presses
+Follow on an out answer, THE side panel SHALL open the source as AHA read it,
+at the quote, and save a two-way link; each further Follow SHALL add a step to
+a breadcrumb, and Back or the breadcrumb SHALL return to any earlier step, its
+first entry to the words the reader left. Open original SHALL open the real
+page at the quote.
 
-**R7. Labelled fallback.** IF no checked quote exists anywhere, THEN THE card
-SHALL be labelled as AHA's own words and SHALL NOT be styled as a quote.
+**R7. Labelled fallback.** IF no checked quote exists outside the text, THEN
+THE answer to out SHALL be labelled as AHA's own words and SHALL NOT be styled
+as a quote. Push in has no fallback: "not in this text" is its answer.
 
 **R8. Saved passages re-anchor.** WHEN a page with saved passages is loaded
 again, THE extension SHALL underline each saved passage at the place the
 reader marked it, including passages with formulas and in PDFs.
 
-**R9. Map.** WHILE the map is open, THE map SHALL show every page that has a
-highlight or a followed link, the links between passages, jump to a passage
-when it is clicked, and draw a hand-made link between two shift-clicked
-passages.
+**R9. Map.** WHILE the map is open (only when the reader asks for it), THE map
+SHALL show every page that has a mark or a followed link, the links between
+passages, jump to a passage when it is clicked, and draw a hand-made link
+between two shift-clicked passages.
 
 **R10. The explains-check.** IF the checking model says a quote does not
 explain the highlight, THEN THE server SHALL drop it; IF it says the quote
@@ -65,10 +75,10 @@ THEN THE server SHALL drop nothing.
 version when there is one and otherwise AHA's own reader, where R1 to R9
 hold as on a web page.
 
-**R12. A typed question.** WHEN the reader types a question, THE panel SHALL
-show a quick answer labelled as AHA's own words first, then checked quotes,
-and SHALL show any Google answer only in its own box, never fetched, ranked or
-saved.
+**R12. A typed question.** WHEN the reader presses Ask on an answer and types
+a question or a guess, THE extension SHALL send it with the same direction and
+show the new answer in the same place. There is no quick answer in AHA's own
+words by default and no Google box.
 
 ## Out of scope
 

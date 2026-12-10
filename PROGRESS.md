@@ -17,16 +17,18 @@ Keep each entry to: what changed, what is half done, what to run first.
   /api/find (in: page only, no fallback; out: outside only, labelled fallback;
   no quick answer or Google card either way). Removed from the UI: Find, the
   question box, the card carousel, the mode toggle, the Google box.
-  New tests: `server/tests/test_inout.py`, `browser_test/inout.py` (37 checks).
-- Broken on purpose, locked: `browser_test/run.py` (T1), `visual.py` and
-  `walk.py` drive the removed Find panel (#words, #find, #cards). They, SPEC.md
-  R3/R5/R12, features.json and DESIGN.md rules 1 and 4 need Morgan to unlock and
-  rewrite them for the new flow. `tools/verify.py` will report T1 as failing
-  until then.
+  New test: `server/tests/test_inout.py`.
+- Ported with Morgan's yes (10 Dec, decision card): `browser_test/run.py` now
+  drives the chips (63 checks), `visual.py` shoots the answer under the line on
+  `pages/article.html` and the panel start and reader view, `walk.py` presses
+  in then out per hop and continues through Open original. SPEC R1, R3 to R7,
+  R9, R11, R12 and features.json reworded for the new flow. Old panel baselines
+  are now unused; the new shots are NEW until Morgan accepts them. DESIGN.md
+  rules 1 and 4 still describe the old panel (Morgan owns that file).
 - Not verified: real Claude, real pages, the docked side panel opening on
   Follow (chrome.sidePanel.open from a page click; the test opens the panel as
   a tab), Alt+A.
-- Run first: `uv run --with playwright python ../browser_test/inout.py` from server/.
+- Run first: `python3 tools/verify.py`; on the Mac, the T2 walk (walk.py) live.
 
 ## 2026-12-10: the hybrid Find
 

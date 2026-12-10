@@ -1,11 +1,14 @@
-"""Screenshot baselines and an accessibility check for the panel, the map and the PDF reader.
+"""Screenshot baselines and an accessibility check: the answer under the line, the side panel, the map and the PDF reader.
 
     cd server && uv run --with playwright --with pillow --with axe-playwright-python python ../browser_test/visual.py
 
 The real extension runs in Chrome against a stand-in server with fixed cards, so
 a difference in a screenshot is about layout and style, never about content.
-Each panel state is shot at 360 and 480 px wide, light and dark; the map in
-light and dark; the PDF reader once. Shots are compared with the baselines in
+On a styled article page, light and dark: the chips, each kind of answer under
+the line (in, stretched, out, not in this text, AHA's own words, error, waiting).
+The side panel at 360 and 480 px, light and dark: its start, and a followed
+source in the reader view with the breadcrumb. The map in light and dark; the
+PDF reader once. Shots are compared with the baselines in
 browser_test/baselines/<machine>/ (see KEY) with a small tolerance.
 
   - SAME: within tolerance.            - DIFF: changed; see --out for before, after and diff.
@@ -39,10 +42,11 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 # "darwin" for Morgan's Mac, and "ci" for GitHub Actions (the workflow sets AHA_BASELINE_KEY=ci).
 KEY = os.environ.get("AHA_BASELINE_KEY", sys.platform)
 BASELINES = HERE / "baselines" / KEY
-PAGE = f"http://127.0.0.1:{standin.PAGES_PORT}/v.html"
+PAGE = f"http://127.0.0.1:{standin.PAGES_PORT}/article.html"
 PDF = f"http://127.0.0.1:{standin.PAGES_PORT}/paper.pdf"
-QUOTE = "An isotropic Gaussian has the same variance in every direction, which is what the penalty asks of the embeddings."
-OUTSIDE = "An isotropic Gaussian is a normal distribution whose covariance is a multiple of the identity matrix."
+QUOTE = "A memex is a device in which an individual stores all his books, records, and communications"
+OUTSIDE = "Erich von Tschermak, Hugo de Vries and Carl Correns independently verified several of Mendel's experimental findings in 1900."
+SOURCE = "https://example.org/wiki/Gregor_Mendel"
 WIDTHS = (360, 480)
 SCHEMES = ("light", "dark")
 TOLERANCE = 24  # per channel, out of 255: absorbs anti-aliasing
@@ -50,21 +54,21 @@ MAX_CHANGED = 0.002  # share of pixels allowed past the tolerance
 
 
 def find(page, highlight):
-    """Fixed cards for fixed words, so every run draws the same panel."""
-    words = highlight.text
-    if "isotropic" in words:
+    """Fixed answers for fixed words, so every run draws the same thing."""
+    words, way = highlight.text, highlight.direction
+    if "memex" in words and way == "in":
         section = page.section_containing(QUOTE)
-        yield Card("page", QUOTE, "where the page says what it means", page.title, section.heading, section.text, page.url)
+        yield Card("page", QUOTE, "where Bush says what it is", page.title, section.heading, section.text, page.url)
+    elif "Mendel" in words and way == "out":
         yield Card(
             "elsewhere",
             OUTSIDE,
-            "the textbook definition",
-            "example.org: Normal distribution",
-            "Isotropic case",
-            f"Opening words of the section. {OUTSIDE} Closing words of the section.",
-            "https://example.org/normal#isotropic",
+            "when the work was found again",
+            "example.org: Gregor Mendel",
+            "Rediscovery",
+            f"Mendel's work was cited three times in thirty-five years. {OUTSIDE} The rediscovery made Mendel famous.",
+            SOURCE + "#Rediscovery",
             source_kind="encyclopedia",
-            cited=True,
             fit="partial",
         )
     elif "wibble" in words:
@@ -75,10 +79,31 @@ def find(page, highlight):
         time.sleep(20)
 
 
+def read(url):
+    """The followed source, as the server would read it."""
+    return (
+        url.split("#")[0],
+        "Gregor Mendel",
+        [
+            {"heading": "", "id": "", "text": "Gregor Johann Mendel was an Austrian biologist, meteorologist, mathematician and Augustinian friar."},
+            {
+                "heading": "Rediscovery",
+                "id": "Rediscovery",
+                "text": f"Mendel's work was cited three times in thirty-five years.\n\n{OUTSIDE}\n\nThe rediscovery made Mendel famous.",
+            },
+        ],
+    )
+
+
 def select(page, words):
     page.bring_to_front()
+    page.keyboard.press("Escape")
     page.evaluate("getSelection().removeAllRanges()")
-    return page.evaluate("w => window.find(w, false, false, true)", words)
+    found = page.evaluate(
+        "w => { const ok = window.find(w, false, false, true); document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); return ok; }", words
+    )
+    time.sleep(0.3)
+    return found
 
 
 def compare(name: str, shot: Path, out: Path) -> str:
@@ -122,6 +147,7 @@ def main() -> None:
     out.mkdir(parents=True)
 
     Handler.find = staticmethod(find)
+    Handler.read = staticmethod(read)
     Handler.log_message = lambda *a: None
     standin.serve(Handler, 8765)
     quiet = type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
@@ -158,13 +184,13 @@ def main() -> None:
             target.screenshot(path=str(path), animations="disabled", caret="hide")
             shots.append(name)
 
-        def ask(panel, tag, words, ready):
+        STATUS = "document.querySelector('aha-pop').shadowRoot.querySelector('.pop')?.dataset.status"
+
+        def ask(tag, words, chip, ready):
             select(page, words)
-            panel.locator("#words", has_text=words).wait_for(timeout=5000)
-            panel.bring_to_front()
-            panel.click("#find")
-            if not standin.until(panel, ready, 10):
-                problems.append(f"{tag}: the panel never reached the state for {words!r}")
+            page.locator(f".chip.{chip}").click()
+            if not standin.until(page, ready, 10):
+                problems.append(f"{tag}: the answer never reached the state for {words!r}")
             time.sleep(0.2)
 
         def open_map(scheme):
@@ -180,6 +206,38 @@ def main() -> None:
             shoot(view, f"map-empty-{scheme}")
             view.close()
 
+        # ---- on the page: the chips and the answer under the line ----
+        page.set_viewport_size({"width": 900, "height": 640})
+        for scheme in SCHEMES:
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            page.evaluate("dark => document.documentElement.classList.toggle('dark', dark)", scheme == "dark")
+            select(page, "memex will do")
+            shoot(page, f"page-chips-{scheme}")
+            ask(scheme, "memex will do", "in", f"{STATUS} === 'done'")
+            shoot(page, f"page-in-{scheme}")
+            if scheme == "light":
+                problems += axe_check(page, "answer under the line")
+            page.locator(".chip.in").click()
+            standin.until(page, "document.querySelector('aha-pop').shadowRoot.querySelector('.quote mark') !== null")
+            shoot(page, f"page-in-stretched-{scheme}")
+            ask(scheme, "Mendel's concept of the laws of genetics", "out", f"{STATUS} === 'done'")
+            shoot(page, f"page-out-{scheme}")
+            ask(scheme, "Mendel's concept of the laws of genetics", "in", f"{STATUS} === 'none'")
+            shoot(page, f"page-not-in-text-{scheme}")
+            ask(scheme, "quixotic wibble", "out", f"{STATUS} === 'done'")
+            shoot(page, f"page-unsourced-{scheme}")
+            ask(scheme, "broken record", "in", f"{STATUS} === 'error'")
+            shoot(page, f"page-error-{scheme}")
+            ask(scheme, "slow river", "in", f"{STATUS} === 'loading'")
+            shoot(page, f"page-loading-{scheme}")
+            page.keyboard.press("Escape")
+
+        # ---- the side panel: its start, and a followed source ----
+        page.emulate_media(color_scheme="light")
+        page.evaluate("document.documentElement.classList.remove('dark')")
+        ask("follow", "Mendel's concept of the laws of genetics", "out", f"{STATUS} === 'done'")
+        page.locator(".pop button:text('Follow')").click()  # makes the trail: this page, then the source
+        TRAIL = "async at => { const k = 'trail:' + (await windowId); const t = (await chrome.storage.session.get(k))[k]; t.at = at; await chrome.storage.session.set({[k]: t}); }"
         for width in WIDTHS:
             for scheme in SCHEMES:
                 tag = f"{width}-{scheme}"
@@ -188,25 +246,19 @@ def main() -> None:
                 panel.emulate_media(color_scheme=scheme, reduced_motion="reduce")
                 panel.goto(f"chrome-extension://{ext_id}/sidepanel.html?tab={tab}")
                 standin.until(panel, "document.readyState === 'complete'")
-                page.evaluate("getSelection().removeAllRanges()")
-                panel.bring_to_front()
+                panel.evaluate(TRAIL, -1)
+                standin.until(panel, "!document.querySelector('#home').hidden")
                 time.sleep(0.3)
-                shoot(panel, f"panel-empty-{tag}")
-
-                ask(panel, tag, "isotropic Gaussian, so", "document.querySelector('#count')?.textContent === '1 of 2'")
-                shoot(panel, f"panel-cards-{tag}")
+                shoot(panel, f"panel-home-{tag}")
                 if width == 360 and scheme == "light":
-                    problems += axe_check(panel, "panel with cards")
-                panel.click("#next")
-                panel.click(".card:not([hidden]) button:text('Stretch')")
-                standin.until(panel, "document.querySelector('.card:not([hidden]) .stretch mark') !== null")
-                shoot(panel, f"panel-stretched-{tag}")
-                ask(panel, tag, "quixotic wibble", "document.querySelector('.card:not([hidden]) .own-label') !== null")
-                shoot(panel, f"panel-unsourced-{tag}")
-                ask(panel, tag, "broken record", "document.querySelector('#status.error') !== null")
-                shoot(panel, f"panel-error-{tag}")
-                ask(panel, tag, "slow river", "!document.querySelector('#skeleton').hidden")
-                shoot(panel, f"panel-loading-{tag}")
+                    problems += axe_check(panel, "panel start")
+                panel.evaluate(TRAIL, 0)
+                if not standin.until(panel, "CSS.highlights.has('aha-here')"):
+                    problems.append(f"{tag}: the followed source never opened at its quote")
+                time.sleep(0.3)
+                shoot(panel, f"panel-reader-{tag}")
+                if width == 360 and scheme == "light":
+                    problems += axe_check(panel, "panel reader")
                 panel.close()
 
         for scheme in SCHEMES:

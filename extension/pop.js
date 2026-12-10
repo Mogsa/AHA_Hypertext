@@ -64,8 +64,6 @@
   window.AHA_POP = function attach(opts) {
     const host = document.createElement("aha-pop");
     host.style.cssText = "all: initial; position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647;";
-    // Dark only where the page itself is drawn dark (or allows it): a dark box on a light page is jarring.
-    host.style.colorScheme = /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? "light dark" : "light";
     const root = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     css().then((text) => { style.textContent = text.replace(/:root\b/g, ":host"); }).catch(() => {});
@@ -130,6 +128,7 @@
       if (top < scrollY + 2) top = last.bottom + 4;
       chips.style.left = `${left}px`;
       chips.style.top = `${top}px`;
+      scheme();
       chips.hidden = false;
       inChip.setAttribute("aria-pressed", "false");
       outChip.setAttribute("aria-pressed", "false");
@@ -209,6 +208,7 @@
       if (!state) return;
       const s = state;
       pop.className = `pop ${s.dir}`;
+      pop.dataset.status = s.status; // loading | more | done | none | error (read by the walk in browser_test/walk.py)
       pop.setAttribute("aria-label", s.dir === "in" ? "Where this text explains it" : "What other sources say");
       const body = el("div", "body");
       const foot = el("div", "foot");
@@ -232,6 +232,7 @@
           : ["Out", card.source_title || hostOf(card.url)].filter(Boolean).join(" · ");
         const source = el("span", "source", where);
         if (card.pointer) source.title = card.pointer;
+        if (card.cited) source.append(" · cited here");
         if (card.fit === "partial") source.append(" · ", el("span", "partial", "may only partly explain it"));
         foot.append(source);
         if (s.cards.length > 1 || s.status === "more") {
@@ -297,7 +298,13 @@
       place();
     }
 
+    // Dark only where the page itself is drawn dark (or allows it): a dark box on a light page is jarring.
+    const scheme = () => {
+      host.style.colorScheme = /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? "light dark" : "light";
+    };
+
     function place() {
+      scheme();
       const s = state;
       const width = Math.min(520, document.documentElement.clientWidth - 24);
       const lineBottom = Math.max(...s.snap.rects.map((r) => r.bottom));

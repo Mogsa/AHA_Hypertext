@@ -61,8 +61,7 @@ saying where it is from. The plan is in [PLAN.md](PLAN.md); the design is in
 ```bash
 cd server
 uv run pytest -q                                              # 106 unit tests, no network
-uv run --with playwright python ../browser_test/inout.py      # 37 checks of in/out, the popup and the side-panel trail in Chrome
-uv run --with playwright python ../browser_test/run.py        # the older panel's checks (see PROGRESS.md: they test the removed Find panel)
+uv run --with playwright python ../browser_test/run.py        # 63 checks on the real extension in Chrome (in/out, the panel trail, maths, PDFs, map)
 ```
 
 Both replace Claude and the web with stand-ins, so they cost nothing.

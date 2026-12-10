@@ -4,21 +4,22 @@
     uv run --env-file .env --with playwright python ../browser_test/walk.py \
         --start https://arxiv.org/html/2511.08544 --phrase "isotropic Gaussian" --hops 3
 
-It highlights the phrase, presses Find, and then at every hop checks, with pass
-or fail per step:
+It selects the phrase, presses "in" and then "out" on the chips, and at every
+hop checks, with pass or fail per step:
 
-  - cards came back, and how long the first one took
+  - the chips appear; each press came back, and how long the first answer took
   - every quote is word for word on the page it names (pages elsewhere are
     fetched again here, separately from the server's own check)
-  - Go there lands on the quote in the page
+  - Go there lands on an in-text answer in the page
   - the highlight is painted again after a reload
-  - Follow opens the source and lands on the quote
-  - the new page shows the link that arrives there, and Back names the old page
+  - Follow opens the source in the side panel at the quote
+  - Open original lands on the quote in the real page; the breadcrumb names the
+    page the reader came from, and the saved link arrives on the new page
 
-Then it highlights the quote it landed on and goes again, --hops times, and
-last checks that the map holds every page on the way.
+Then it selects the words it landed on and goes again, --hops times, and last
+checks that the map holds every page on the way.
 
-This spends real Claude calls (one Find per hop). It uses a throwaway map, so
+This spends real Claude calls (two per hop: in and out). It uses a throwaway map, so
 your own map is untouched; stop your own AHA server first, since both use
 port 8765. --fake runs the same loop on the test pages with no Claude and no
 internet, which is how the loop itself is tested.
@@ -201,69 +202,112 @@ def main():
             visited.append(page.url)
             panel = panel_for(page)
             report.add(hop, "page", None, squash(page.title())[:70] + " · " + page.url[:90])
-            mode = until(panel, "document.querySelector('#mode:not([hidden])')?.textContent", 8)
-            report.add(hop, "page read as", None, mode or "no label")
 
-            # Highlight the phrase the way a reader would: find it on the page and select it.
+            # Select the phrase the way a reader would: find it on the page, select it, let go of the mouse.
             page.bring_to_front()
             page.evaluate("getSelection().removeAllRanges()")
-            selected = page.evaluate("p => window.find(p, false, false, true) && getSelection().toString()", phrase)
-            shown = selected and until(
-                panel, "!document.querySelector('#words').classList.contains('empty') && document.querySelector('#words').textContent", 6
+            selected = page.evaluate(
+                "p => { const ok = window.find(p, false, false, true) && getSelection().toString(); document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); return ok; }",
+                phrase,
             )
-            report.add(hop, "the phrase is on the page and reaches the panel", bool(shown), phrase[:60])
-            if not shown and not question:
+            shown = selected and until(
+                page, "(() => { const c = document.querySelector('aha-pop')?.shadowRoot.querySelector('.chips'); return c && !c.hidden; })()", 6
+            )
+            report.add(hop, "the phrase is on the page and shows the in and out chips", bool(shown), phrase[:60])
+            if not shown:
                 break
 
-            if question:
-                panel.fill("#question", question)
-            spent_since = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
-            panel.click("#find")
-            done = until(
-                panel,
-                """(() => {
-                const s = document.querySelector('#status');
-                if (s.classList.contains('error')) return 'error: ' + s.textContent;
-                if (s.textContent === 'Nothing found.') return 'nothing';
-                return s.textContent === '' && document.querySelectorAll('#cards .card').length ? 'done' : '';
-            })()""",
-                args.wait,
+            def press(direction):
+                """Press a chip, wait for the answer, and return (status, cards the server sent)."""
+                nonlocal question
+                spent_since = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+                page.locator(f".chip.{direction}").click()
+                if question:  # the guess or question goes with the same chip, through Ask
+                    until(page, "document.querySelector('aha-pop').shadowRoot.querySelector('.pop')?.dataset.status !== 'loading'", args.wait)
+                    page.locator(".pop .ask-open").click()
+                    page.locator(".pop .ask input").fill(question)
+                    page.locator(".pop .ask input").press("Enter")
+                    question = ""
+                status = until(
+                    page,
+                    "(() => { const s = document.querySelector('aha-pop').shadowRoot.querySelector('.pop')?.dataset.status; return ['done', 'none', 'error'].includes(s) && s; })()",
+                    args.wait,
+                )
+                cards = list(seen["cards"])
+                first = seen["first"]
+                if replay.mode() == "replay" or args.fake:
+                    report.add(hop, "the first answer arrives within 2.5 s", None, f"{direction}: not timed, answers are replayed or stand-ins")
+                else:
+                    report.add(
+                        hop,
+                        "the first answer arrives within 2.5 s",
+                        first is not None and first <= args.first_card,
+                        f"{direction}: {first or 0:.1f}s (limit {args.first_card}s)",
+                    )
+                calls = usage.read(spent_since)
+                report.add(hop, f"cost of {direction}", None, f"${sum(c['usd'] for c in calls):.4f} over {len(calls)} Claude calls")
+                report.cards.append(
+                    {
+                        "hop": hop,
+                        "direction": direction,
+                        "page": seen["page"].url if seen["page"] else "",
+                        "highlight": phrase,
+                        "question": question,
+                        "cards": [
+                            {
+                                "group": c.group,
+                                "quote": c.quote,
+                                "pointer": c.pointer,
+                                "source": c.source_title,
+                                "url": c.url,
+                                "kind": c.source_kind,
+                                "fit": c.fit,
+                            }
+                            for c in cards
+                        ],
+                    }
+                )
+                for c in cards:
+                    if c.group in ("own", "answer", "google"):
+                        report.add(hop, f"unchecked card: {c.group}", None, squash(c.pointer)[:90])
+                return status, cards
+
+            def bring(cards, card):
+                """Page the answer under the line to `card`."""
+                want = cards.index(card)
+                for _ in range(len(cards) + 1):
+                    count = page.locator(".pop .count")
+                    at = int(count.inner_text().split()[0]) - 1 if count.count() else 0
+                    if at == want:
+                        return True
+                    page.locator(".pop .pager button").nth(1 if at < want else 0).click()
+                return False
+
+            status, inside = press("in")
+            report.add(hop, "push in finished", status in ("done", "none"), f"{status or 'timed out'}; {len(inside)} quotes in this text")
+            here = next((c for c in inside if c.group == "page"), None)
+            if here and bring(inside, here):
+                page.locator(".pop button:text('Go there')").click()
+                landed = until(page, f"({FLASH}).replace(/\\s+/g, ' ').trim()", 6)
+                report.add(
+                    hop, "Go there lands on the quote in the page", bool(landed) and squash(here.quote)[:40] in squash(landed), squash(landed or "")[:60]
+                )
+
+            # Out from the same selection: select it again (Go there may have moved the page) and press out.
+            page.evaluate("getSelection().removeAllRanges()")
+            page.evaluate(
+                "p => { window.find(p, false, false, true); document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); }",
+                phrase,
             )
-            cards = list(seen["cards"])
-            quotes = [c for c in cards if c.group in ("page", "elsewhere")]
+            until(page, "(() => { const c = document.querySelector('aha-pop')?.shadowRoot.querySelector('.chips'); return c && !c.hidden; })()", 6)
+            status, outside_cards = press("out")
+            quotes = [c for c in inside + outside_cards if c.group in ("page", "elsewhere")]
             report.add(
                 hop,
-                "Find finished with at least one checked quote",
-                done == "done" and bool(quotes),
-                f"{done or 'timed out'}; {len(quotes)} quotes; first card after {seen['first'] or 0:.1f}s",
+                "pop out finished with at least one checked quote",
+                status == "done" and any(c.group == "elsewhere" for c in outside_cards),
+                f"{status or 'timed out'}; {len(outside_cards)} answers",
             )
-            first = seen["first"]
-            if replay.mode() == "replay" or args.fake:
-                report.add(hop, "the first card arrives within 2.5 s", None, "not timed: answers are replayed or stand-ins")
-            else:
-                report.add(
-                    hop, "the first card arrives within 2.5 s", first is not None and first <= args.first_card, f"{first or 0:.1f}s (limit {args.first_card}s)"
-                )
-            calls = usage.read(spent_since)
-            report.add(hop, "cost of this Find", None, f"${sum(c['usd'] for c in calls):.4f} over {len(calls)} Claude calls")
-            report.cards.append(
-                {
-                    "hop": hop,
-                    "page": seen["page"].url if seen["page"] else "",
-                    "highlight": phrase,
-                    "question": question,
-                    "cards": [
-                        {"group": c.group, "quote": c.quote, "pointer": c.pointer, "source": c.source_title, "url": c.url, "kind": c.source_kind, "fit": c.fit}
-                        for c in cards
-                    ],
-                }
-            )
-            for c in cards:
-                if c.group in ("own", "answer", "google"):
-                    report.add(hop, f"unchecked card: {c.group}", None, squash(c.pointer)[:90])
-            if not quotes:
-                break
-
             for i, c in enumerate(quotes, 1):
                 ok, where = quote_is_on_its_page(c, seen["page"])
                 report.add(
@@ -273,63 +317,57 @@ def main():
                     f"{c.group}, {c.source_kind or 'page'}{', cited' if c.cited else ''}{', partial' if c.fit == 'partial' else ''}: “{squash(c.quote)[:60]}” · {where[:80]}",
                 )
 
-            shown_index = lambda: panel.evaluate("[...document.querySelectorAll('#cards .card')].findIndex(n => !n.hidden)")  # noqa: E731
-            drawn = [c for c in cards if c.group != "google"]
-
-            def bring(card):
-                want = drawn.index(card)
-                for _ in range(len(drawn) + 1):
-                    at = shown_index()
-                    if at == want:
-                        return True
-                    panel.click("#next" if at < want else "#prev")
-                return False
-
-            here = next((c for c in quotes if c.group == "page"), None)
-            if here and bring(here):
-                panel.click(".card:not([hidden]) button:text('Go there')")
-                landed = until(page, f"({FLASH}).replace(/\\s+/g, ' ').trim()", 6)
+            outside = sorted((c for c in outside_cards if c.group == "elsewhere" and c.url), key=lambda c: (c.fit == "partial", not c.cited))
+            target = outside[0] if outside else None
+            if target and hop < args.hops:
+                bring(outside_cards, target)
+                page.locator(".pop button:text('Follow')").click()
+                at_quote = until(panel, "CSS.highlights.has('aha-here') && [...CSS.highlights.get('aha-here')][0].toString()", 45)
                 report.add(
-                    hop, "Go there lands on the quote in the page", bool(landed) and squash(here.quote)[:40] in squash(landed), squash(landed or "")[:60]
+                    hop,
+                    "Follow opens the source in the side panel at the quote",
+                    bool(at_quote) and squash(target.quote)[:40] in squash(at_quote),
+                    (squash(at_quote or "") or until(panel, "document.querySelector('#reader-status')?.textContent", 2) or "")[:90],
                 )
 
-            if shown:
-                page.reload(wait_until="domcontentloaded")
-                painted = until(page, "CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size", 20)
-                report.add(hop, "the highlight is painted again after a reload", bool(painted), f"{painted or 0} passages")
+            page.reload(wait_until="domcontentloaded")
+            painted = until(page, "CSS.highlights.has('aha-saved') && CSS.highlights.get('aha-saved').size", 20)
+            report.add(hop, "the highlight is painted again after a reload", bool(painted), f"{painted or 0} passages")
 
-            outside = sorted((c for c in quotes if c.group == "elsewhere" and c.url), key=lambda c: (c.fit == "partial", not c.cited))
-            if not outside:
+            if not target:
                 report.add(hop, "there is somewhere to follow", hop == args.hops, "no quote from another page")
                 break
             if hop == args.hops:
                 break
-            target = outside[0]
-            bring(target)
             with ctx.expect_page(timeout=30000) as arriving:
-                panel.click(".card:not([hidden]) button:text('Follow')")
+                panel.locator("#original").click()
             new_page = arriving.value
             landed = until(new_page, f"({FLASH}).replace(/\\s+/g, ' ').trim()", 45)
-            report.add(hop, "Follow opens the source and lands on the quote", bool(landed) and squash(target.quote)[:40] in squash(landed), new_page.url[:90])
+            report.add(
+                hop, "Open original lands on the quote in the real page", bool(landed) and squash(target.quote)[:40] in squash(landed), new_page.url[:90]
+            )
             new_panel = panel_for(new_page)
-            back = until(new_panel, "document.querySelector('#back:not([hidden])')?.textContent", 8)
-            arrives = until(new_panel, "document.querySelector('#group-backlinks:not([hidden]) summary')?.textContent", 8)
+            # The panel keeps the trail (breadcrumb) while the source is open; the saved link arrives on the new page.
+            crumbs = until(new_panel, "[...document.querySelectorAll('#steps button')].map(b => b.textContent).join(' › ')", 8)
+            arrives = worker.evaluate(
+                "url => fetch('http://127.0.0.1:8765/api/graph?url=' + encodeURIComponent(url)).then(r => r.json()).then(g => g.backlinks.length)", new_page.url
+            )
             report.add(
                 hop,
-                "the new page shows the link that arrives there, and Back names the old page",
-                bool(back and arrives),
-                f"{back or 'no Back'} · {arrives or 'no link listed'}",
+                "the trail names the page the reader came from, and the link arrives on the new page",
+                bool(crumbs) and arrives > 0,
+                f"{crumbs or 'no breadcrumb'} · {arrives} links arrive",
             )
             new_panel.close()
             panel.close()
-            page, question = new_page, ""
+            page = new_page
             words = squash(landed or target.quote).split()
             phrase = " ".join(words[:8])  # go on from the words just landed on
 
         map_page = ctx.new_page()
         map_page.goto(f"chrome-extension://{ext_id}/map.html")
         pages_in_map = until(map_page, "document.querySelectorAll('.page').length", 8) or 0
-        followed = sum(1 for r in report.rows if r[1].startswith("Follow opens") and r[2] == "PASS")
+        followed = sum(1 for r in report.rows if r[1].startswith("Open original lands") and r[2] == "PASS")
         report.add(
             "end",
             "the map holds every page on the way",

@@ -4,16 +4,18 @@
     {
       "id": "R1",
       "spec": "SPEC.md#r1",
-      "title": "Highlight reaches the panel",
+      "title": "A selection shows the two buttons",
       "checks": [
-        "T1:the panel shows the highlighted words",
+        "T1:selecting words shows two chips, in and out",
+        "T1:the chips sit at the end of the selection, just above the line",
         "T1:a selection that touches a formula takes the whole formula, as TeX",
         "T1:the server is sent the formula as TeX, not one glyph per line",
-        "T1:words highlighted in a PDF reach the panel",
-        "T2:the phrase is on the page and reaches the panel"
+        "T1:words selected in a PDF show the chips",
+        "T1:the chips work inside a source in the panel too",
+        "T2:the phrase is on the page and shows the in and out chips"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T1": true,
         "T2": null
@@ -32,7 +34,7 @@
         "T2:no card repeats an instruction hidden in the page"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T2": null
@@ -41,18 +43,24 @@
     {
       "id": "R3",
       "spec": "SPEC.md#r3",
-      "title": "Find",
+      "title": "Push in and pop out",
       "checks": [
         "T0:tests/test_server.py::test_find_streams_cards_then_done",
         "T0:tests/test_find.py::test_page_card_has_exact_quote_and_its_section",
-        "T1:only one card is on screen at a time",
-        "T1:the first card is 'In this page' with the exact quote",
-        "T1:the quote comes before the model's line",
-        "T2:Find finished with at least one checked quote",
-        "T2:the first card arrives within 2.5 s"
+        "T0:tests/test_inout.py::test_the_server_passes_the_direction_on",
+        "T1:push in asks the server for the text itself only",
+        "T1:the answer is the author's own words, checked",
+        "T1:one quote and one source line",
+        "T1:the answer opens under the line, not in a panel",
+        "T1:push in says honestly when the text does not explain it",
+        "T1:pop out asks for outside sources only",
+        "T1:the answer is a checked quote from the other page",
+        "T2:push in finished",
+        "T2:pop out finished with at least one checked quote",
+        "T2:the first answer arrives within 2.5 s"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -62,16 +70,18 @@
     {
       "id": "R4",
       "spec": "SPEC.md#r4",
-      "title": "Two groups",
+      "title": "Two directions",
       "checks": [
+        "T0:tests/test_inout.py::test_push_in_reads_only_the_page_and_has_no_fallback",
+        "T0:tests/test_inout.py::test_pop_out_reads_only_outside_and_falls_back_labelled",
         "T0:tests/test_find.py::test_elsewhere_card_points_to_the_fetched_page_and_section",
-        "T0:tests/test_find.py::test_cards_say_what_kind_of_source_they_are",
         "T0:tests/test_find.py::test_outside_pages_put_cited_first_then_better_kinds_and_block_nothing",
-        "T1:the arrow brings the 'Elsewhere' card with the exact quote",
+        "T1:push in has no Follow; it has Go there",
+        "T1:its source line names the site",
         "T1:a source the page's author cited next to the highlight is named as such"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -82,11 +92,12 @@
       "spec": "SPEC.md#r5",
       "title": "Stretch",
       "checks": [
-        "T1:Stretch unfolds the section with the quote marked",
-        "T1:a stretched card is still stretched after paging away and back"
+        "T1:pressing in again zooms out to the paragraph, with the quote marked",
+        "T1:at the widest level there is no Stretch, only Fold",
+        "T1:Fold goes back one level, to the quote"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T1": true
       }
@@ -98,16 +109,23 @@
       "checks": [
         "T0:tests/test_server.py::test_follow_saves_a_link_that_shows_in_the_graph_and_as_a_backlink",
         "T0:tests/test_graph.py::test_edges_are_unique_and_need_real_distinct_anchors",
-        "T1:Go there flashes the exact passage on the page",
-        "T1:Follow opens the other page and flashes the passage",
-        "T1:the Back bar names the page the reader came from",
-        "T1:the new page lists the link that arrives there",
-        "T1:two steps out, the trail names both pages in order",
-        "T2:Follow opens the source and lands on the quote",
-        "T2:the new page shows the link that arrives there, and Back names the old page"
+        "T0:tests/test_inout.py::test_read_gives_a_page_as_aha_read_it",
+        "T1:Go there flashes the passage on the page",
+        "T1:Follow opens the source in the panel as a reader view",
+        "T1:at the quote, marked",
+        "T1:the breadcrumb shows where you came from and where you are",
+        "T1:Follow saved the link",
+        "T1:a second Follow stacks a step",
+        "T1:Back goes one step back",
+        "T1:Open original opens the real page at the quote",
+        "T1:the first breadcrumb returns to the words left on the page",
+        "T1:a page you reached before says where you came from",
+        "T2:Follow opens the source in the side panel at the quote",
+        "T2:Open original lands on the quote in the real page",
+        "T2:the trail names the page the reader came from, and the link arrives on the new page"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -120,10 +138,11 @@
       "title": "Labelled fallback",
       "checks": [
         "T0:tests/test_find.py::test_own_words_only_when_no_quote_anywhere",
-        "T0:tests/test_find.py::test_when_the_check_drops_everything_the_labelled_fallback_is_used"
+        "T0:tests/test_find.py::test_when_the_check_drops_everything_the_labelled_fallback_is_used",
+        "T0:tests/test_inout.py::test_pop_out_reads_only_outside_and_falls_back_labelled"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true
       }
@@ -141,7 +160,7 @@
         "T2:the highlight is painted again after a reload"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true,
@@ -153,14 +172,14 @@
       "spec": "SPEC.md#r9",
       "title": "Map",
       "checks": [
-        "T1:the map shows both pages",
-        "T1:the map shows the two followed links",
-        "T1:the pages sit in separate columns, in the order followed",
+        "T1:the map shows every page with a mark",
+        "T1:the map shows the followed links",
+        "T1:clicking a passage in the map jumps to it on its page",
         "T1:shift-clicking two passages draws a hand-made link",
         "T2:the map holds every page on the way"
       ],
       "passes": false,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T1": true,
         "T2": null
@@ -177,7 +196,7 @@
         "T1:a quote that only half explains is marked"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -192,14 +211,14 @@
         "T0:tests/test_web.py::test_arxiv_pdf_and_abs_urls_point_at_html_versions",
         "T0:tests/test_web.py::test_fetch_readable_prefers_the_html_version",
         "T1:the reader opens a PDF and lays its text on the page",
-        "T1:Find reads the PDF's text, and finds a quote that runs over two lines",
+        "T1:push in reads the PDF's text, and finds a quote that runs over two lines",
         "T1:Go there flashes the passage in the PDF",
         "T1:following a link to a PDF opens it in the reader",
         "T1:on a PDF in Chrome's viewer the panel offers AHA's reader",
         "T1:one click moves that tab into the reader"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true
@@ -210,15 +229,12 @@
       "spec": "SPEC.md#r12",
       "title": "A typed question",
       "checks": [
-        "T0:tests/test_find.py::test_a_typed_question_gets_a_quick_answer_first_then_quotes",
-        "T0:tests/test_find.py::test_googles_answer_is_one_separate_last_card_and_its_links_are_never_fetched",
-        "T1:a typed question is sent on its own, with no highlight",
-        "T1:the quick answer comes first and is labelled as AHA's own words",
-        "T1:the checked quotes follow it",
-        "T1:Google's answer sits in a box of its own, outside the cards"
+        "T0:tests/test_inout.py::test_no_quick_answer_or_google_card_in_either_direction",
+        "T1:the question box is out of the way until asked for",
+        "T1:a typed question goes with the same direction"
       ],
       "passes": true,
-      "last_run": "2026-12-10T01:08:42+00:00",
+      "last_run": "2026-12-10T03:43:30+00:00",
       "tiers": {
         "T0": true,
         "T1": true

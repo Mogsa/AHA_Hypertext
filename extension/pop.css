@@ -49,6 +49,7 @@ p { margin: 0; }
 .quote.zoomed mark { color: var(--text); }
 .label { font-size: 12px; line-height: 16px; color: var(--soft); margin-bottom: 4px; }
 .say { font: var(--quote-size, 16px)/1.6 var(--serif); }
+.own { font: 14px/22px var(--sans); }
 .error { color: var(--bad); }
 
 /* Waiting: two quiet lines where the quote will be. */

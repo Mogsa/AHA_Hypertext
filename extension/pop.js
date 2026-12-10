@@ -243,7 +243,7 @@
 
       if (card && card.group === "own") {
         head.append(el("span", "source", "AHA's own words. No source had a checked quote, so check this."));
-        body.append(el("p", "say", card.pointer));
+        body.append(el("p", "own", card.pointer)); // unchecked words never look like a quote (DESIGN rule 8)
       } else if (card) {
         const views = levels(card);
         const level = Math.min(s.level, views.length - 1);

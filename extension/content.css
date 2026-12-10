@@ -1,2 +1,5 @@
 ::highlight(aha-saved) { text-decoration: underline; text-decoration-color: #b7791f; text-decoration-thickness: 2px; background-color: rgba(255, 216, 102, 0.18); }
 ::highlight(aha-flash) { background-color: #ffd866; color: inherit; }
+/* The words the reader asked about, while the answer is open: teal for in, amber for out. */
+::highlight(aha-asked-in) { background-color: rgba(15, 118, 110, 0.14); text-decoration: underline; text-decoration-color: #0f766e; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+::highlight(aha-asked-out) { background-color: rgba(162, 71, 10, 0.12); text-decoration: underline; text-decoration-color: #a2470a; text-decoration-thickness: 2px; text-underline-offset: 3px; }

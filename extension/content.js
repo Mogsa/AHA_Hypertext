@@ -272,6 +272,7 @@
     const ranges = (saved?.anchors || []).map((a) => rangeFor(a.quote, index, a.prefix, a.suffix)).filter(Boolean);
     if (ranges.length) CSS.highlights.set("aha-saved", new Highlight(...ranges));
     else CSS.highlights.delete("aha-saved");
+    repaint.ranges = ranges;
     return ranges.length;
   }
   if (!IS_PDF) repaint();
@@ -306,6 +307,12 @@
           from: { url: DOC_URL, title: page().title, quote: asked.highlight.text, anchor: asked.anchor },
         }).catch(() => {}),
       saved: () => repaint(),
+      // For the rail at the window's edge: where a quote from this page sits, and where the saved marks are.
+      where: (card) => {
+        const box = rangeFor(card.quote)?.getBoundingClientRect();
+        return box && (box.width || box.height) ? box.top + scrollY : null;
+      },
+      marks: () => (repaint.ranges || []).map((r) => r.getBoundingClientRect().top + scrollY),
     });
 
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {

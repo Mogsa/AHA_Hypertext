@@ -39,6 +39,8 @@ p { margin: 0; }
 ::highlight(aha-here) { background-color: var(--out-wash); text-decoration: underline; text-decoration-color: var(--out); text-decoration-thickness: 2px; }
 ::highlight(aha-saved) { text-decoration: underline; text-decoration-color: var(--mark); text-decoration-thickness: 2px; }
 ::highlight(aha-flash) { background-color: var(--in-wash); color: inherit; }
+::highlight(aha-asked-in) { background-color: var(--in-wash); text-decoration: underline; text-decoration-color: var(--in); text-decoration-thickness: 2px; }
+::highlight(aha-asked-out) { background-color: var(--out-wash); text-decoration: underline; text-decoration-color: var(--out); text-decoration-thickness: 2px; }
 
 /* Home: nothing followed yet. A small picture of the two buttons, one sentence. */
 .home { padding: 24px 16px; display: grid; gap: 24px; }

@@ -68,7 +68,9 @@ def base(monkeypatch, tmp_path):
     monkeypatch.setattr(
         Handler,
         "read",
-        staticmethod(lambda url: (url, "Gregor Mendel", [{"heading": "Rediscovery", "id": "r", "text": "Found again in 1900."}]) if "ok" in url else (url, "", [])),
+        staticmethod(
+            lambda url: (url, "Gregor Mendel", [{"heading": "Rediscovery", "id": "r", "text": "Found again in 1900."}]) if "ok" in url else (url, "", [])
+        ),
     )
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

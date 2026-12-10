@@ -3,6 +3,31 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-10: the in/out design (extension 0.8.0)
+
+- Changed: select words and two chips appear, **in** (teal) and **out** (amber)
+  (`extension/pop.js`, `pop.css`, shadow root, attached by content.js, the PDF
+  reader and the side panel). The answer opens under the line: one quote, one
+  source line. Pressing again or Stretch zooms quote, paragraph, section; Fold
+  goes back. Push in can say "Not in this text". Ask (hidden until pressed) sends
+  a question or guess with the same direction. Follow opens the source in the
+  side panel as a reader view at the quote (`/api/read`); steps stack as a
+  breadcrumb with ← and Open original. With nothing followed, the panel shows
+  "You came here from ..." lines. Server: `direction` "in" | "out" on
+  /api/find (in: page only, no fallback; out: outside only, labelled fallback;
+  no quick answer or Google card either way). Removed from the UI: Find, the
+  question box, the card carousel, the mode toggle, the Google box.
+  New tests: `server/tests/test_inout.py`, `browser_test/inout.py` (37 checks).
+- Broken on purpose, locked: `browser_test/run.py` (T1), `visual.py` and
+  `walk.py` drive the removed Find panel (#words, #find, #cards). They, SPEC.md
+  R3/R5/R12, features.json and DESIGN.md rules 1 and 4 need Morgan to unlock and
+  rewrite them for the new flow. `tools/verify.py` will report T1 as failing
+  until then.
+- Not verified: real Claude, real pages, the docked side panel opening on
+  Follow (chrome.sidePanel.open from a page click; the test opens the panel as
+  a tab), Alt+A.
+- Run first: `uv run --with playwright python ../browser_test/inout.py` from server/.
+
 ## 2026-12-10: the hybrid Find
 
 - Changed: the page is read first as a word-filtered slice (`excerpt.slice_around`:

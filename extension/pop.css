@@ -1,0 +1,54 @@
+/* The two chips at a selection, and the answer that opens under the line.
+   Drawn inside a shadow root, so a page's own styles never reach it and these
+   never reach the page. tokens.css comes first, with :root read as :host. */
+:host { all: initial; color-scheme: light dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+p { margin: 0; }
+
+.chips { position: absolute; display: flex; gap: 4px; font: 600 12px/16px var(--sans); }
+.chip { min-width: 36px; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid; box-shadow: 0 2px 8px var(--pop-shadow); }
+.chip.in { color: var(--in); background: var(--in-wash); border-color: var(--in); }
+.chip.out { color: var(--out); background: var(--out-wash); border-color: var(--out); }
+.chip:hover { filter: brightness(.96); }
+.chip[aria-pressed="true"] { color: var(--surface); }
+.chip.in[aria-pressed="true"] { background: var(--in); }
+.chip.out[aria-pressed="true"] { background: var(--out); }
+
+.pop { position: absolute; padding: 16px; border-radius: 12px; border: 1px solid var(--line); border-top: 3px solid; background: var(--surface); color: var(--text); font: 14px/20px var(--sans); box-shadow: 0 8px 24px var(--pop-shadow); animation: open .15s ease-out; }
+.pop.in { border-top-color: var(--in); }
+.pop.out { border-top-color: var(--out); }
+@keyframes open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
+
+.body { max-height: 50vh; overflow: auto; }
+.quote { font: 15px/23px var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote mark { color: inherit; border-bottom: 2px solid; }
+.in .quote mark { background: var(--in-wash); border-color: var(--in); }
+.out .quote mark { background: var(--out-wash); border-color: var(--out); }
+.quote.zoomed { color: var(--soft); }
+.quote.zoomed mark { color: var(--text); }
+.label { font-size: 12px; line-height: 16px; color: var(--soft); margin-bottom: 4px; }
+.say { color: var(--soft); }
+.wait { color: var(--soft); animation: wait 1.4s ease-in-out infinite; }
+@keyframes wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .wait { animation: none; } }
+.error { color: var(--bad); }
+
+.foot { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 12px; font-size: 12px; line-height: 16px; color: var(--soft); }
+.source { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.source .partial { color: var(--out); }
+.foot button:hover { color: var(--text); }
+.pager { display: flex; gap: 4px; align-items: center; }
+.act { font-size: 13px; }
+.go { padding: 4px 12px; border-radius: 999px; background: var(--text); color: var(--surface); font-weight: 600; }
+.foot .go:hover { color: var(--surface); opacity: .85; }
+.close { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 6px; color: var(--soft); font-size: 16px; }
+.close:hover { color: var(--text); background: var(--bg); }
+
+.ask { display: flex; margin-top: 12px; }
+.ask input { flex: 1; min-width: 0; padding: 4px 0; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); outline: none; }
+.ask input:focus { border-bottom-color: var(--text); }
+.ask input::placeholder { color: var(--soft); }

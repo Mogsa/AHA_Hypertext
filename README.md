@@ -1,11 +1,11 @@
 # AHA: reader-made hypertext on any page
 
-Highlight words on any web page. AHA shows real quotes that explain them, from
-the page itself and from elsewhere, and lets you stretch a quote into its full
-section without leaving the page. The plan is in [PLAN.md](PLAN.md).
-
-All four moves are built: **Highlight**, **Stretch**, **Follow** (with Back)
-and the **Map**. See "What is verified" below before trusting it.
+Select words on any web page and two small buttons appear: **in** and **out**.
+**in** (push in) finds where the text itself explains them, or says honestly
+that it does not. **out** (pop out) finds real quotes from other sources. The
+answer opens under the line: one quote, checked word for word, and one line
+saying where it is from. The plan is in [PLAN.md](PLAN.md); the design is in
+"What AHA is for" (https://claude.ai/artifact/EVnAhW4JBxgZkhovBRX2tt).
 
 ## Run it
 
@@ -20,20 +20,27 @@ and the **Map**. See "What is verified" below before trusting it.
 2. Load the extension: open `chrome://extensions`, turn on Developer mode,
    click **Load unpacked** and pick the `extension/` folder.
 
-3. Open a page (reload it if it was already open), click the AHA toolbar icon
-   to open the side panel, highlight some words, and press **Find** (or Alt+A).
+3. Open a page (reload it if it was already open) and select some words. Press
+   **in** or **out** (or Alt+A, then Enter, from the keyboard).
 
-4. On a card: **Stretch** unfolds the section, **Go there** jumps within the
-   page, **Follow** opens the other page at the passage. **Back** (top of the
-   panel) returns to the words you left. **Map** shows everything so far.
+4. On an answer: press the same button again (or **Stretch**) to zoom out from
+   the quote to its paragraph, then its section; **Fold** goes back a level.
+   **Go there** jumps to an answer in this text. **Follow** opens an outside
+   source in Chrome's side panel, as AHA read it, at the quote. Select words
+   there and press in or out again to keep going; each step stacks in the
+   breadcrumb at the top of the panel, and **←** or the first entry goes back.
+   **Open original** turns the source into a real tab. **Ask** types a
+   question or a guess for the same button. **Map** (foot of the panel) shows
+   everything so far.
 
 ## How it is laid out
 
 | Where | What |
 |---|---|
-| `extension/content.js` | Reads the page's text, reports the highlight, scrolls to a quote and flashes it |
-| `extension/sidepanel.*` | The panel: cards, Stretch, Go there, Follow, Back, links that arrive here |
-| `extension/background.js` | Opens a page at an exact passage; remembers where each tab was reached from |
+| `extension/pop.js`, `pop.css` | The in and out buttons at a selection, and the answer under the line (in a shadow root) |
+| `extension/content.js` | Reads the page's text and the highlight, scrolls to a quote and flashes it, attaches pop.js |
+| `extension/sidepanel.*` | The trail: each followed source as a reader view at the quote, the breadcrumb and Back; with nothing followed, where you came to this page from |
+| `extension/background.js` | Streams answers from the server, keeps the trail, opens a page at an exact passage |
 | `extension/map.*` | The map: pages, passages, links; click to jump, shift-click two passages to link them |
 | `server/aha/find.py` | Finds the cards: quotes in the page, quotes elsewhere, labelled fallback |
 | `server/aha/text.py` | The exact-quote check and the page model |
@@ -53,8 +60,9 @@ and the **Map**. See "What is verified" below before trusting it.
 
 ```bash
 cd server
-uv run pytest -q                                              # 45 unit tests, no network
-uv run --with playwright python ../browser_test/run.py        # 51 checks on the real extension in Chrome
+uv run pytest -q                                              # 106 unit tests, no network
+uv run --with playwright python ../browser_test/inout.py      # 37 checks of in/out, the popup and the side-panel trail in Chrome
+uv run --with playwright python ../browser_test/run.py        # the older panel's checks (see PROGRESS.md: they test the removed Find panel)
 ```
 
 Both replace Claude and the web with stand-ins, so they cost nothing.

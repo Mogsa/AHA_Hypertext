@@ -8,54 +8,34 @@
 </head>
 <body>
   <!-- Chrome draws the panel's own title bar, so there is no header here. -->
-  <nav id="trail" class="trail" hidden></nav>
-  <button id="back" class="back" hidden></button>
 
-  <!-- What you are asking about: the words you highlighted, and a question if you have one. -->
-  <section class="surface ask">
-    <div id="words" class="words empty">Highlight a passage to see where else it leads.</div>
-    <div class="row">
-      <input id="question" type="text" maxlength="300" placeholder="Ask a question (optional)" autocomplete="off">
-      <button id="find" class="primary" disabled title="Find (Alt+A, or Enter)">Find</button>
+  <!-- The trail: the page you were reading, then each source you followed. -->
+  <nav id="crumbs" class="crumbs" aria-label="Your trail" hidden>
+    <button id="back" class="back" aria-label="Back one step" title="Back one step">←</button>
+    <ol id="steps"></ol>
+  </nav>
+
+  <!-- A followed source, as AHA read it, opened at the quote. -->
+  <main id="reader" hidden>
+    <div class="bar">
+      <img id="favicon" width="16" height="16" alt="" hidden>
+      <span id="site" class="site"></span>
+      <a id="original" class="original" href="#">Open original</a>
     </div>
+    <p id="reader-status" class="status"></p>
+    <article id="doc" class="doc"></article>
+  </main>
+
+  <!-- Nothing followed yet: how to start, and what is already known about this page. -->
+  <section id="home" class="home">
+    <p class="hint">Select words on the page. Press <span class="in">in</span> to see where the text itself explains them, or <span class="out">out</span> for what other sources say.</p>
+    <div id="came" class="came" hidden></div>
+    <p id="status" class="status"></p>
+    <button id="open-pdf" class="primary" hidden></button>
   </section>
 
-  <div class="under">
-    <button id="mode" class="mode" hidden></button>
-    <p id="status" class="status"></p>
-  </div>
-  <button id="open-pdf" class="primary" hidden></button>
-
-  <!-- One card at a time. The others wait behind the arrows. -->
-  <main id="view" class="surface" hidden>
-    <div class="head">
-      <img id="favicon" width="16" height="16" alt="" hidden>
-      <p id="where" class="where"></p>
-      <nav id="pager" class="pager" hidden>
-        <button id="prev" title="Previous (left arrow)" aria-label="Previous card">‹</button>
-        <span id="count"></span>
-        <button id="next" title="Next (right arrow)" aria-label="Next card">›</button>
-      </nav>
-    </div>
-    <div id="cards"></div>
-  </main>
-  <div id="skeleton" class="surface skeleton" hidden aria-hidden="true"><i></i><i></i><i></i></div>
-
-  <!-- Google's answer is kept apart from AHA's checked quotes, and shown as Google gave it. -->
-  <details id="google" class="surface" hidden>
-    <summary>Google Search answer</summary>
-    <p class="note">Written by Gemini from a Google search. AHA has not checked it and does not read or save its links.</p>
-    <div id="google-text" class="google-text"></div>
-    <ul id="google-links" class="google-links"></ul>
-    <iframe id="google-chip" title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
-  </details>
-
-  <details id="group-backlinks" class="surface" hidden>
-    <summary></summary>
-    <div class="cards"></div>
-  </details>
-
-  <footer><button id="map" title="Everything you have highlighted and followed">Map</button></footer>
+  <footer><button id="map" title="Every page you have marked and every link you have followed">Map</button></footer>
+  <script src="pop.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

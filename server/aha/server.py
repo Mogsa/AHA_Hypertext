@@ -120,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
                 cited,
                 question,
                 "paper" if data.get("mode") == "paper" else "web",
-                data.get("direction") if data.get("direction") in ("in", "out") else "",
+                str(data.get("direction")) if data.get("direction") in ("in", "out") else "",
             )
             page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
         except (KeyError, ValueError, TypeError, AttributeError):

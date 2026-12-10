@@ -90,9 +90,13 @@ async function main() {
       .map((layer, i) => ({ heading: `Page ${i + 1}`, id: `page=${i + 1}`, text: squash(layer.textContent) }))
       .filter((s) => s.text),
   };
-  const script = document.createElement("script");
-  script.src = "content.js";
-  document.body.append(script);
+  // pop.js (the chips and the answer) first, then the page layer that uses it.
+  for (const src of ["pop.js", "content.js"]) {
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = false; // in this order
+    document.body.append(script);
+  }
   document.body.dataset.ready = "yes";
   if (!layers.some((layer) => squash(layer.textContent))) fail(`${title}: this PDF has no text in it (it may be scanned pictures), so AHA cannot read it.`);
 }

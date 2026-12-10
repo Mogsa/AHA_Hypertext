@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AHA",
-  "version": "0.7.0",
-  "description": "Reader-made hypertext on any page: highlight, stretch, follow, map.",
+  "version": "0.8.0",
+  "description": "Reader-made hypertext on any page: select words, push in to the text or pop out to sources, follow, and go back.",
   "permissions": [
     "sidePanel",
     "tabs",
@@ -28,6 +28,7 @@
         "<all_urls>"
       ],
       "js": [
+        "pop.js",
         "content.js"
       ],
       "css": [
@@ -41,7 +42,7 @@
       "suggested_key": {
         "default": "Alt+A"
       },
-      "description": "Find links for the highlighted words"
+      "description": "Show the in and out buttons for the selected words"
     }
   }
 }

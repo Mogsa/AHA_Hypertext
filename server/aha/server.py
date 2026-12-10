@@ -5,6 +5,8 @@
 POST /api/find  {url, title, sections:[{heading,id,text}], highlight:{text,prefix,suffix,cited:[{url,text}]}, question, mode: "paper"|"web"}  (highlight or question, or both)
   -> one JSON object per line: {"anchor": id} for the saved highlight, then a
      {"card": ...} as each is ready, then {"done": true}
+     "direction": "in" (only the text itself) | "out" (only outside it) | absent (both, the older Find)
+GET  /api/read?url=...     -> {url, title, sections}: a page as AHA read it, for the reader view in the side panel
 POST /api/link  {from: anchor id, to: anchor id | {url, title, quote, section}, kind, pointer}
   -> {"edge": id, "to": anchor id}     (saves a link the reader followed or drew)
 GET  /api/graph            -> everything, for the map
@@ -19,7 +21,7 @@ import json
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import cache, graph, replay
+from . import cache, graph, replay, web
 from . import find as finder
 from .text import Page
 
@@ -27,8 +29,14 @@ HOST, PORT = "127.0.0.1", 8765
 MAX_BODY = 5_000_000
 
 
+def read_page(url: str) -> tuple[str, str, list[dict]]:
+    """(url read, title, sections) of a page, fetched by this server, through the local store."""
+    return cache.fetched_page(url, web.fetch_readable)
+
+
 class Handler(BaseHTTPRequestHandler):
     find = staticmethod(finder.find)  # replaced in tests
+    read = staticmethod(read_page)  # replaced in tests
 
     def _cors(self) -> None:
         origin = self.headers.get("Origin", "")
@@ -54,6 +62,17 @@ class Handler(BaseHTTPRequestHandler):
         parts = urllib.parse.urlsplit(self.path)
         if parts.path == "/api/health":
             self._json(200, {"ok": True})
+        elif parts.path == "/api/read":
+            url = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
+            if not url.startswith(("http://", "https://")):
+                return self._json(400, {"error": "expected ?url=http(s)://..."})
+            try:
+                read_url, title, sections = self.read(url)
+            except Exception as e:  # a page that cannot be fetched is a message for the reader, not a crash
+                return self._json(502, {"error": f"Could not read that page ({type(e).__name__})."})
+            if not sections:
+                return self._json(502, {"error": "That page gave no readable text."})
+            self._json(200, {"url": read_url, "title": title, "sections": sections})
         elif parts.path == "/api/graph":
             url = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
             self._json(200, graph.for_page(url) if url else graph.everything())
@@ -95,7 +114,13 @@ class Handler(BaseHTTPRequestHandler):
             question = " ".join(str(data.get("question") or "").split())[:300]
             cited = [{"url": str(c.get("url") or ""), "text": str(c.get("text") or "")} for c in h.get("cited") or [] if isinstance(c, dict)][:12]
             highlight = finder.Highlight(
-                str(h.get("text") or "").strip(), h.get("prefix", ""), h.get("suffix", ""), cited, question, "paper" if data.get("mode") == "paper" else "web"
+                str(h.get("text") or "").strip(),
+                h.get("prefix", ""),
+                h.get("suffix", ""),
+                cited,
+                question,
+                "paper" if data.get("mode") == "paper" else "web",
+                data.get("direction") if data.get("direction") in ("in", "out") else "",
             )
             page = Page.build(data.get("url", ""), data.get("title", ""), data["sections"])
         except (KeyError, ValueError, TypeError, AttributeError):

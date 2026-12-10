@@ -59,6 +59,9 @@ class Highlight:
     cited: list[dict] = field(default_factory=list)
     question: str = ""  # typed by the reader; "text" may then be empty
     mode: str = "web"  # "paper": the reader is in a paper, so papers are looked for first; "web": the open web first
+    # The reader's own control (the two chips at a selection): "in" looks only in the text being read (push in),
+    # "out" only outside it (pop out). "" is the older Find that does both.
+    direction: str = ""
 
     def describe(self) -> str:
         """The reader's request, for a prompt."""
@@ -344,7 +347,7 @@ def google_answer(page: Page, h: Highlight) -> Card | None:
 def find(page: Page, h: Highlight) -> Iterator[Card]:
     """Yield cards as they are ready. The same highlight asked again on the same page comes from the local store
     (cache.py) and costs nothing; Google's card is never stored (its terms forbid it)."""
-    k = cache.card_key(page.url, h.text, h.prefix, h.suffix, h.question, h.mode)
+    k = cache.card_key(page.url, h.text, h.prefix, h.suffix, h.question, f"{h.mode}/{h.direction}" if h.direction else h.mode)
     stored = cache.get("cards", k)
     if stored:
         for d in stored:
@@ -361,6 +364,20 @@ def find(page: Page, h: Highlight) -> Iterator[Card]:
 
 def _find(page: Page, h: Highlight) -> Iterator[Card]:
     """Yield cards as they are ready: the quick answer to a typed question, the page's own quotes, then outside ones."""
+    if h.direction == "in":
+        # Push in: only the author's own words. No card at all is an honest answer ("not in this text"),
+        # so there is no fallback in AHA's own words here.
+        yield from in_page(page, h)
+        return
+    if h.direction == "out":
+        # Pop out: only outside sources, with the labelled fallback if none has a checked quote.
+        cards = elsewhere(page, h)
+        yield from cards
+        if not cards:
+            card = own_words(page, h)
+            if card:
+                yield card
+        return
     with ThreadPoolExecutor(max_workers=4) as pool:
         by_google = pool.submit(google_answer, page, h) if sources.google_enabled() else None
         quick = pool.submit(quick_answer, page, h) if h.question else None

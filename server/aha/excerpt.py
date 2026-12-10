@@ -94,3 +94,43 @@ def pick(page: Page, query: str, budget: int = BUDGET_CHARS) -> str:
         if used >= budget:
             break
     return "\n\n[...]\n\n".join(chunks[i][:budget] for i in sorted(chosen))
+
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\\(\[])|\n+")
+
+
+def slice_around(text: str, highlight: str, question: str = "", budget: int = BUDGET_CHARS) -> str:
+    """The sentences of `text` that share a word with the highlight or question, each with one sentence either side,
+    in reading order, up to the budget. Empty when nothing matches or the whole text already fits.
+
+    The first card waits on this read, so it is kept small; the caller reads the whole page when it finds nothing."""
+    if len(text) <= budget:
+        return ""
+    wanted = set(words(highlight)) | set(words(question))
+    if not wanted:
+        return ""
+    sentences = [s for s in _SENTENCE.split(text) if s and s.strip()]
+    held = [wanted & set(words(s)) for s in sentences]
+    df = Counter(w for h in held for w in h)
+    hits = [i for i, h in enumerate(held) if h]
+    if not hits:
+        return ""
+    # rarest words first: a sentence holding the highlight's unusual word matters more than one holding a common one
+    hits.sort(key=lambda i: -sum(1 / df[w] for w in held[i]))
+    keep: list[int] = []
+    used = 0
+    for i in hits:
+        for j in (i - 1, i, i + 1):
+            if 0 <= j < len(sentences) and j not in keep:
+                if used + len(sentences[j]) > budget:
+                    break
+                keep.append(j)
+                used += len(sentences[j]) + 1
+        if used >= budget:
+            break
+    out: list[str] = []
+    last = -2
+    for j in sorted(keep):
+        out.append(("" if j == last + 1 or not out else "[...] ") + sentences[j].strip())
+        last = j
+    return " ".join(out)

@@ -25,17 +25,20 @@ Trust comes from four things, in this order:
 
 from __future__ import annotations
 
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Iterator
 
 from . import cache, excerpt, known, llm, sources, web
 from .text import Page, contains_quote, normalise, sentence_around
 
 MAX_CARDS = 3  # per group
+PLACES = 8  # places the small model may point at outside the page, before the pick step keeps MAX_CARDS
 MAX_OUTSIDE_PAGES = 5  # found by searching
 MAX_CITED_PAGES = 3  # linked or cited by the author next to the highlight
+SEARCH_POLICY = os.environ.get("AHA_SEARCH", "always")  # "fallback": search only when the sources below are not enough
 ENOUGH_KNOWN = 2  # pages from the author's citations and the model's own knowledge that make a web search unnecessary
 
 _SYSTEM = (
@@ -89,12 +92,12 @@ class Card:
         return asdict(self)
 
 
-def _question(h: Highlight, where: str) -> str:
+def _question(h: Highlight, where: str, places: int = MAX_CARDS) -> str:
     if h.question:
         goal = "help answer the reader's question" + (" about the highlighted words." if h.text else ".")
     else:
         goal = "explain what the highlighted words mean as used in that passage: a definition, how it works, or an example."
-    return f"{h.describe()}\n\nFind up to {MAX_CARDS} places in {where} that {goal}"
+    return f"{h.describe()}\n\nFind up to {places} places in {where} that {goal}"
 
 
 def in_page(page: Page, h: Highlight) -> list[Card]:
@@ -104,16 +107,26 @@ def in_page(page: Page, h: Highlight) -> list[Card]:
     if h.text:
         question += " Do not cite the sentence that contains the highlight."
         own_sentence = sentence_around(page.text, f"{h.prefix}{h.text}{h.suffix}") or sentence_around(page.text, h.text)
-    cards: list[Card] = []
-    for p in llm.cite(_SYSTEM, [(page.title or "This page", page.text)], question):
-        if not contains_quote(p.quote, page.text):
-            continue  # not word for word in the page: never shown
-        if own_sentence and normalise(p.quote) in own_sentence:
-            continue  # the reader is already looking at it
-        section = page.section_containing(p.quote) or page.section_at(p.start)
-        cards.append(
-            Card("page", p.quote, p.note, _short(page.title), section.heading if section else "", section.text if section else "", page.url)
-        )
+
+    def read(text: str) -> list[Card]:
+        cards: list[Card] = []
+        for p in llm.cite(_SYSTEM, [(page.title or "This page", text)], question):
+            if not contains_quote(p.quote, page.text):
+                continue  # not word for word in the page: never shown
+            if own_sentence and normalise(p.quote) in own_sentence:
+                continue  # the reader is already looking at it
+            section = page.section_containing(p.quote) or page.section_at(p.start)
+            cards.append(
+                Card("page", p.quote, p.note, _short(page.title), section.heading if section else "", section.text if section else "", page.url)
+            )
+        return cards
+
+    # First only the sentences that share a word with the highlight or question (fast, so the first card comes
+    # soon); the whole page only when that slice gives nothing (a definition phrased with other words).
+    part = excerpt.slice_around(page.text, h.text, h.question)
+    cards = read(part) if part else []
+    if not cards:
+        cards = read(page.text)
     return checked(h, cards)[:MAX_CARDS]
 
 
@@ -202,31 +215,40 @@ def _outside_pages_searched(page: Page, h: Highlight, force_search: bool = False
                 out.append((Page.build(url, title or found_title or web.site(url), sections), was_cited))
         return out
 
-    # 1. free or nearly free: the author's sources, what the model already knows, and (in a paper) Semantic Scholar
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    def search() -> list[tuple[str, str]]:
+        """One round of web search: the reader's own engine (Exa or Brave, if a key is set) and Claude's, side by side."""
+        with ThreadPoolExecutor(max_workers=2) as both:
+            by_claude = both.submit(
+                quietly, llm.search_web,
+                "You find web pages that explain a term or answer a question for a reader. Always use the web_search tool first, "
+                f"even for terms you know. Then reply with the URLs of up to {MAX_OUTSIDE_PAGES} pages most likely to explain it "
+                "accurately, one per line, best first. Prefer the original paper, a textbook, course notes or an encyclopedia "
+                "over blogs, summaries and popular pages. No other text.",
+                prompt,
+            )
+            by_engine = both.submit(quietly, sources.web, ask)
+            return by_engine.result() + by_claude.result()
+
+    # 1. at once: the author's sources, what the model already knows, (in a paper) Semantic Scholar, and, unless
+    #    AHA_SEARCH=fallback, one web search. Named sources land on the canonical papers; search finds the rest.
+    always = SEARCH_POLICY != "fallback"
+    with ThreadPoolExecutor(max_workers=3) as pool:
         by_knowledge = pool.submit(quietly, known.named_sources, prompt)
         by_scholar = pool.submit(quietly, sources.semantic_scholar, subject) if h.mode == "paper" else None
+        by_search = pool.submit(search) if always or force_search else None
         named = by_knowledge.result()
         papers = by_scholar.result() if by_scholar else []
+        early = by_search.result() if by_search else None
     taken: list[str] = []
     named = fresh(named, taken)
     papers = fresh(papers, taken)[:2]  # Semantic Scholar matches on keywords, so only its top results
     known_pages = read([(u, "", True) for u in cited_urls] + [(u, t, False) for u, t in named])
     pages = known_pages + read([(u, t, False) for u, t in papers])
 
-    # 2. paid: a web search, only when the cheap sources were not enough
-    searched = force_search or len(known_pages) < ENOUGH_KNOWN
+    # 2. the web search's pages (in fallback mode, only when the cheap sources were not enough)
+    searched = early is not None or len(known_pages) < ENOUGH_KNOWN
     if searched:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            by_claude = pool.submit(
-                quietly, llm.search_web,
-                "You find web pages that explain a term or answer a question for a reader. Always use the web_search tool first, even for terms you know. Then reply with the URLs of up to "
-                f"{MAX_OUTSIDE_PAGES} pages most likely to explain it accurately, one per line, best first. Prefer the original "
-                "paper, a textbook, course notes or an encyclopedia over blogs, summaries and popular pages. No other text.",
-                prompt,
-            )
-            by_engine = pool.submit(quietly, sources.web, ask)
-            others = by_engine.result() + by_claude.result()
+        others = early if early is not None else search()
         others = sorted(fresh(others, taken), key=lambda ut: web.kind(ut[0])[1])  # better kinds first; a stable sort
         room = max(0, MAX_OUTSIDE_PAGES - sum(1 for _, c in pages if not c))
         pages += read([(u, t, False) for u, t in others[:room]])
@@ -258,7 +280,7 @@ def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
     if not outside:
         return []
     query = excerpt.query_for(h.text, h.in_context if h.text else "", h.question)
-    pointers = llm.cite(_SYSTEM, [(p.title, excerpt.pick(p, query)) for p, _ in outside], _question(h, "these documents"))
+    pointers = llm.cite(_SYSTEM, [(p.title, excerpt.pick(p, query)) for p, _ in outside], _question(h, "these documents", places=PLACES))
     cards: list[tuple[int, Card]] = []
     seen: set[str] = set()
     for p in pointers:
@@ -279,7 +301,10 @@ def _quotes_from(outside: list[tuple[Page, bool]], h: Highlight) -> list[Card]:
             ),
         ))
     ordered = [card for _, card in sorted(cards, key=lambda ic: ic[0])]
-    return checked(h, ordered)[:MAX_CARDS]
+    # the second look: a larger model reads only the short quotes, keeps the best few and rewrites their notes
+    chosen = llm.pick(h.text, h.in_context if h.text else "", h.question, [(c.source_title, c.pointer, c.quote) for c in ordered], MAX_CARDS)
+    picked = [replace(ordered[i], pointer=note or ordered[i].pointer) for i, note in chosen]
+    return checked(h, picked)[:MAX_CARDS]
 
 
 def own_words(page: Page, h: Highlight) -> Card | None:

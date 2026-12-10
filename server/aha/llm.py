@@ -32,6 +32,8 @@ TITLE_CHARS = 200  # a page "title" can be a long figure caption (arXiv HTML); t
 # Picking quotes is close to extraction, so a small model does it first (a twentieth of Sonnet's input price);
 # MODEL reads again only when it finds nothing. AHA_QUOTE_MODEL=claude-sonnet-5-5 restores Sonnet-only quoting.
 QUOTE_MODEL = os.environ.get("AHA_QUOTE_MODEL", "claude-haiku-5-5")
+SEARCH_MODEL = os.environ.get("AHA_SEARCH_MODEL", "claude-haiku-5-5")  # drives Claude's web search
+PICK_MODEL = os.environ.get("AHA_PICK_MODEL", MODEL)  # chooses the best few quotes; "off" keeps the small model's order
 # If the model declines a request, let the API retry on its default fallback.
 _BETAS = ["server-side-fallback-2026-07-01"]
 
@@ -162,18 +164,17 @@ def search_web(system: str, prompt: str, max_searches: int = 2) -> list[tuple[st
     tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": max_searches}]
     found: dict[str, str] = {}
     reply = ""
+    small = bool(SEARCH_MODEL) and SEARCH_MODEL != MODEL
     for _ in range(4):  # a long search turn can pause; resume it a few times at most
-        response = _send(
-            "search",
-            model=MODEL,
-            max_tokens=2000,
-            betas=_BETAS,
-            fallbacks="default",
-            output_config={"effort": EFFORT},
-            system=system,
-            messages=messages,
-            tools=tools,
-        )
+        request = dict(max_tokens=2000, output_config={"effort": EFFORT}, system=system, messages=messages, tools=tools)
+        if small:
+            try:
+                response = _send("search", beta=False, model=SEARCH_MODEL, **request)
+            except anthropic.APIError as problem:  # the small model cannot search here: the large one does
+                print(f"AHA: search with {SEARCH_MODEL} failed ({problem}); using {MODEL}.", file=sys.stderr)
+                small = False
+        if not small:
+            response = _send("search", model=MODEL, betas=_BETAS, fallbacks="default", **request)
         for block in response.content:
             kind = getattr(block, "type", None)
             if kind == "web_search_tool_result" and isinstance(block.content, list):
@@ -208,6 +209,63 @@ def name_sources(system: str, prompt: str) -> str:
 
 
 FITS = ("answers", "partial", "no")
+
+
+def pick(highlight: str, passage: str, question: str, candidates: list[tuple[str, str, str]], keep: int = 3) -> list[tuple[int, str]]:
+    """The second look: from (source, note, quote) candidates the small model pointed at, choose at most `keep`
+    that best explain the highlight (or answer the question), best first, each with a fresh one-line note.
+
+    Returns (candidate index, note). Any failure keeps the first `keep` candidates with their own notes."""
+    fallback = [(i, note) for i, (_, note, _) in enumerate(candidates[:keep])]
+    if len(candidates) <= 1 or PICK_MODEL == "off":
+        return fallback
+    listing = "\n".join(f"{i}. [{src}] {quote}" for i, (src, _, quote) in enumerate(candidates, start=1))
+    try:
+        response = _send(
+            "pick",
+            beta=False,
+            model=PICK_MODEL,
+            max_tokens=400,
+            output_config={"effort": EFFORT},
+            system=(
+                f"A reader is stuck on some highlighted words, or has asked a question. Choose at most {keep} of the numbered "
+                "quotes that would best explain the words as used in the passage (or answer the question), best first. "
+                "Prefer a quote that explains over one that only mentions the words, and do not choose two that say the same. "
+                "For each, write one line: the number, a colon, then at most 15 words telling the reader what they will "
+                "learn there (do not repeat the quote). If none explains, reply NONE. No other text."
+            ),
+            messages=[
+                {
+                    "role": "user",
+                    "content": (
+                        (f"Highlighted words: {highlight!r}\nPassage: {passage!r}\n" if highlight else "")
+                        + (f"Reader's question: {question!r}\n" if question else "")
+                        + f"\nQuotes:\n{listing}"
+                    ),
+                }
+            ],
+        )
+        reply = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
+    except Exception as problem:
+        print(f"AHA: the pick step did not run ({type(problem).__name__}: {problem}); keeping the first quotes.", file=sys.stderr)
+        return fallback
+    return parse_picks(reply, len(candidates), keep, fallback)
+
+
+def parse_picks(reply: str, count: int, keep: int, fallback: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Read lines like '3: how the covariance term spreads embeddings'. NONE means none; an unreadable reply keeps `fallback`."""
+    if reply.strip().upper().startswith("NONE"):
+        return []
+    picked: list[tuple[int, str]] = []
+    for line in reply.splitlines():
+        number, colon, note = line.partition(":")
+        number = number.strip().lstrip("#").rstrip(".").strip()
+        if not colon or not number.isdigit():
+            continue
+        i = int(number) - 1
+        if 0 <= i < count and i not in [j for j, _ in picked]:
+            picked.append((i, note.strip()))
+    return picked[:keep] or fallback
 
 
 def judge(highlight: str, passage: str, quotes: list[str], question: str = "") -> list[str]:

@@ -23,6 +23,7 @@ WEB = {
 @pytest.fixture
 def fakes(monkeypatch):
     state = SimpleNamespace(named="NONE", searched=[], engine=[], cite_docs=[], outside=[], page=[])
+    monkeypatch.setattr(find, "SEARCH_POLICY", "fallback")  # these tests check the knowledge-first order
 
     monkeypatch.setattr(llm, "name_sources", lambda system, prompt: state.named)
 

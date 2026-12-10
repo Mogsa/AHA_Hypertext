@@ -3,6 +3,21 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-10: the hybrid Find
+
+- Changed: the page is read first as a word-filtered slice (`excerpt.slice_around`:
+  sentences sharing a word with the highlight or question, one either side, rarest
+  words first), the whole page only if the slice gives no card. Outside: named
+  sources and one web search now run side by side by default (`AHA_SEARCH=fallback`
+  restores search-only-when-needed); Claude's search is driven by Haiku
+  (`AHA_SEARCH_MODEL`, falls back to Sonnet on an API error); Haiku points at up
+  to 8 places, then `llm.pick` (Sonnet, `AHA_PICK_MODEL`, "off" to skip) keeps the
+  best 3 and rewrites their notes; the Haiku explains-check still runs after.
+  New tests: `tests/test_hybrid.py`.
+- Not verified: real Claude. Whether Haiku 5.5 accepts web_search_20260318 is
+  untested; if not, the fallback to Sonnet keeps search working at the old price.
+- Run first: the bench on the Mac against the earlier runs in ~/aha-bench/runs.
+
 ## 2026-12-08: cutting the cost of a Find
 
 - Changed: `known.py` (model names sources from memory, resolved to real

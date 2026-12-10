@@ -16,6 +16,14 @@
   --mark: light-dark(#9a6200, #e3ad55);
   --mark-wash: light-dark(#fbf1dc, #3d3220);
   --bad: light-dark(#b42318, #f1998e);
+  /* Push in and pop out: the reader's two chips, and the answers they open.
+     Teal looks inward (the text itself), amber looks outward (other sources). */
+  --in: light-dark(#0f766e, #5eead4);
+  --in-wash: light-dark(#ecfdf9, #123430);
+  --out: light-dark(#a2470a, #f0b066);
+  --out-wash: light-dark(#fff7ed, #3a2a17);
+  --pop-shadow: light-dark(rgb(20 24 30 / 0.14), rgb(0 0 0 / 0.55));
+  --pop-edge: light-dark(rgb(20 24 30 / 0.08), rgb(255 255 255 / 0.1));
   --chip-bg: #fff; /* Google's search chip is drawn for a white background */
 
   /* The map. Lines and greys mix from the text colour, so they follow the scheme. */

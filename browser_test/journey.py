@@ -28,6 +28,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -41,6 +42,18 @@ def serve_local_pages() -> None:
     quiet = type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", LOCAL_PORT), functools.partial(quiet, directory=str(HERE / "pages")))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def first_times(rows) -> str:
+    """The range of first-answer times per direction, from the walk's timing rows ("in: 6.2s (limit 2.5s)")."""
+    times: dict[str, list[float]] = {}
+    for _, step, _, detail in rows:
+        if not step.startswith("the first answer arrives"):
+            continue
+        m = re.match(r"(\w+): ([\d.]+)s", detail)
+        if m:
+            times.setdefault(m.group(1), []).append(float(m.group(2)))
+    return ", ".join(f"{d} {min(t):.1f} to {max(t):.1f} s over {len(t)}" for d, t in times.items())
 
 
 def main() -> None:
@@ -119,13 +132,13 @@ def main() -> None:
 
     (out / "walk.json").write_text(json.dumps(merged, indent=1))
     calls = [json.loads(x) for x in (out / "usage.jsonl").read_text().splitlines()] if (out / "usage.jsonl").exists() else []
-    firsts = [d for _, s, m, d in merged["rows"] if s.startswith("the first card arrives")]
+    firsts = first_times(merged["rows"])
     checks = [r for r in merged["rows"] if r[2] != "NOTE"]
     lines[1:1] = [
         "",
         f"**{len(failures)} failed** of {len(checks)} checks over {len(merged['finds'])} Finds.",
         f"Claude spend: ${sum(c.get('usd', 0) for c in calls):.3f} over {len(calls)} calls" + (" (replayed: free)" if args.mode == "replay" else "") + ".",
-        f"First card: {', '.join(dict.fromkeys(firsts)) or 'not timed'}.",
+        f"First answer: {firsts or 'not timed'}.",
         "",
     ]
     lines += ["## Failures", ""] + ([f"- {f}" for f in failures] or ["- none"])

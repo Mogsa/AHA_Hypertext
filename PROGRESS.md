@@ -3,6 +3,33 @@
 Agents add a short entry at the top at the end of every session. Newest first.
 Keep each entry to: what changed, what is half done, what to run first.
 
+## 2026-12-10: the in/out design (extension 0.8.0)
+
+- Changed: select words and two chips appear, **in** (teal) and **out** (amber)
+  (`extension/pop.js`, `pop.css`, shadow root, attached by content.js, the PDF
+  reader and the side panel). The answer opens under the line: one quote, one
+  source line. Pressing again or Stretch zooms quote, paragraph, section; Fold
+  goes back. Push in can say "Not in this text". Ask (hidden until pressed) sends
+  a question or guess with the same direction. Follow opens the source in the
+  side panel as a reader view at the quote (`/api/read`); steps stack as a
+  breadcrumb with ← and Open original. With nothing followed, the panel shows
+  "You came here from ..." lines. Server: `direction` "in" | "out" on
+  /api/find (in: page only, no fallback; out: outside only, labelled fallback;
+  no quick answer or Google card either way). Removed from the UI: Find, the
+  question box, the card carousel, the mode toggle, the Google box.
+  New test: `server/tests/test_inout.py`.
+- Ported with Morgan's yes (10 Dec, decision card): `browser_test/run.py` now
+  drives the chips (63 checks), `visual.py` shoots the answer under the line on
+  `pages/article.html` and the panel start and reader view, `walk.py` presses
+  in then out per hop and continues through Open original. SPEC R1, R3 to R7,
+  R9, R11, R12 and features.json reworded for the new flow. Old panel baselines
+  are now unused; the new shots are NEW until Morgan accepts them. DESIGN.md
+  rules 1 and 4 still describe the old panel (Morgan owns that file).
+- Not verified: real Claude, real pages, the docked side panel opening on
+  Follow (chrome.sidePanel.open from a page click; the test opens the panel as
+  a tab), Alt+A.
+- Run first: `python3 tools/verify.py`; on the Mac, the T2 walk (walk.py) live.
+
 ## 2026-12-10: the hybrid Find
 
 - Changed: the page is read first as a word-filtered slice (`excerpt.slice_around`:
@@ -92,3 +119,11 @@ Keep each entry to: what changed, what is half done, what to run first.
   check ("the first card arrives within 2.5 s") is not in walk.py yet.
 - Half done: lint and CI, hooks, the design layer and T2 follow as separate PRs.
 - Run first: `python3 tools/verify.py`.
+
+## Design pass on the in/out UI (10 Dec, PR 8)
+- Compared light and dark shots with Gwern popups, Wikipedia page previews and Matuschak's stacked notes (references and side-by-sides in project files aha/design-review/).
+- Chips are now one segmented pill (dot + in / out), starting at the end of the selection; beside the line when there is no room above.
+- The answer lines up with the reading column, reads at the page's own font size, has a quiet head line (direction, source, pager, close), the quote as hero, then one filled action and quiet Stretch/Fold/Ask. Loading shows skeleton lines.
+- Side panel: home shows a small picture of the two buttons and one sentence; came-from lines are list rows; "Open original ↗" is quieter.
+- Not changed: the answer still floats over the text below (like Wikipedia previews) rather than pushing it down; in-flow pop-ins were judged too risky on other people's DOM and would break the under-the-line check.
+- New screenshot shots are NEW (no baselines); map-light/dark DIFF from the earlier port. Morgan accepts baselines.

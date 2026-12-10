@@ -1,0 +1,74 @@
+/* The two chips at a selection, and the answer that opens under the line.
+   Drawn inside a shadow root, so a page's own styles never reach it and these
+   never reach the page. tokens.css comes first, with :root read as :host.
+   One scale for space (4 8 12 16 20), the quote in serif as the hero, every
+   label in 12/16 sans. Teal means in, amber means out; the rest is grey. */
+:host { all: initial; color-scheme: light dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+button:disabled { opacity: .35; cursor: default; }
+p { margin: 0; }
+
+/* The chips: one small segmented pill, so the pair reads as a single object. */
+.chips { position: absolute; display: flex; padding: 2px; border-radius: 999px; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--pop-edge), 0 4px 12px var(--pop-shadow); font: 600 12px/16px var(--sans); animation: rise .12s ease-out; }
+.chip { display: flex; gap: 4px; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.in { color: var(--in); }
+.chip.out { color: var(--out); }
+.chip:hover { background: var(--bg); }
+.chip.in[aria-pressed="true"] { background: var(--in-wash); }
+.chip.out[aria-pressed="true"] { background: var(--out-wash); }
+
+/* The answer. */
+.pop { position: absolute; display: grid; gap: 12px; padding: 12px 16px 16px; border-radius: 12px; background: var(--surface); color: var(--text); font: 14px/20px var(--sans); box-shadow: 0 0 0 1px var(--pop-edge), 0 12px 32px var(--pop-shadow); animation: rise .16s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .pop, .chips { animation: none; } }
+
+/* Where it is from: the first line, quiet. */
+.head { display: flex; gap: 8px; align-items: flex-start; min-height: 24px; margin-right: -8px; font-size: 12px; line-height: 16px; color: var(--soft); }
+.source { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
+.dir { font-weight: 600; }
+.in .dir { color: var(--in); }
+.out .dir { color: var(--out); }
+.dir::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 0; border-radius: 50%; background: currentColor; }
+.source .partial { color: var(--out); }
+.pager { display: flex; align-items: center; flex: none; }
+.pager .count { padding: 0 4px; font-variant-numeric: tabular-nums; }
+.pager button, .close { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font-size: 16px; color: var(--soft); }
+.pager button:not(:disabled):hover, .close:hover { color: var(--text); background: var(--bg); }
+
+/* The quote is the answer. */
+.body { max-height: 50vh; overflow: auto; }
+.quote { font: var(--quote-size, 16px)/1.6 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote mark { color: inherit; border-radius: 2px; }
+.in .quote mark { background: var(--in-wash); box-shadow: inset 0 -2px var(--in); }
+.out .quote mark { background: var(--out-wash); box-shadow: inset 0 -2px var(--out); }
+.quote.zoomed { color: var(--soft); }
+.quote.zoomed mark { color: var(--text); }
+.label { font-size: 12px; line-height: 16px; color: var(--soft); margin-bottom: 4px; }
+.say { font: var(--quote-size, 16px)/1.6 var(--serif); }
+.own { font: 14px/22px var(--sans); }
+.error { color: var(--bad); }
+
+/* Waiting: two quiet lines where the quote will be. */
+.wait { font-size: 12px; line-height: 16px; color: var(--soft); }
+.skeleton { display: grid; gap: 10px; padding: 4px 0; }
+.skeleton i { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--bg) 30%, var(--line) 50%, var(--bg) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+.skeleton i:last-child { width: 62%; }
+@keyframes shimmer { to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton i { animation: none; } }
+
+/* What to do with it: one filled action, the rest quiet. */
+.foot { display: flex; flex-wrap: wrap; gap: 8px 4px; align-items: center; font-size: 13px; line-height: 16px; color: var(--soft); }
+.act { height: 28px; padding: 0 10px; border-radius: 999px; }
+.act:hover { color: var(--text); background: var(--bg); }
+.go { margin-right: 4px; background: var(--text); color: var(--surface); font-weight: 600; }
+.foot .go:hover { color: var(--surface); background: var(--text); opacity: .85; }
+
+.ask { display: flex; }
+.ask input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; font: inherit; color: inherit; background: var(--bg); border: 1px solid transparent; border-radius: 8px; outline: none; }
+.ask input:focus { border-color: var(--line); background: var(--surface); }
+.ask input::placeholder { color: var(--soft); }
+.foot > .act:first-child:not(.go) { margin-left: -10px; }

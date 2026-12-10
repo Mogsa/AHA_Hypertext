@@ -1,8 +1,9 @@
-// The page layer. Four jobs:
-//   1. tell the panel what the reader has highlighted (with a little text around it)
+// The page layer. Five jobs:
+//   1. read what the reader has highlighted (with a little text around it)
 //   2. hand over the page's text, split into sections by its headings
 //   3. scroll to a quote on the page and flash it
 //   4. underline the passages the reader saved here before
+//   5. put the two chips, in and out, at a selection (pop.js draws them)
 // It runs on web pages as a content script, and inside AHA's own PDF reader
 // (reader.html), which sets window.AHA_READER = {url, tabId, sections()}.
 (() => {
@@ -84,15 +85,6 @@
     }
     return out;
   }
-
-  let timer = null;
-  document.addEventListener("selectionchange", () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      const selection = currentSelection();
-      if (selection) chrome.runtime.sendMessage({ type: "selection", selection, tabId: READER?.tabId }).catch(() => {});
-    }, 250);
-  });
 
   // ---- 2. the page's text -----------------------------------------------
   // An element's words. Where it holds maths, each formula becomes $TeX$.
@@ -297,6 +289,25 @@
     return { paper: false, why: "" };
   }
 
+  // ---- 6. the chips and the answer under the line (pop.js) ----------------
+  const page = () => ({ url: DOC_URL, title: READER?.title || pageTitle(), sections: READER ? READER.sections() : pageSections() });
+  const chips = IS_PDF || !window.AHA_POP
+    ? null
+    : window.AHA_POP({
+      selection: currentSelection,
+      page,
+      mode: () => (pageKind().paper ? "paper" : "web"),
+      goThere: (card) => goTo(card.quote),
+      follow: (card, asked) =>
+        chrome.runtime.sendMessage({
+          type: "follow",
+          card,
+          tabId: READER?.tabId ?? null,
+          from: { url: DOC_URL, title: page().title, quote: asked.highlight.text, anchor: asked.anchor },
+        }).catch(() => {}),
+      saved: () => repaint(),
+    });
+
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     // A message for one tab's reader page arrives at every AHA page: answer only our own.
     if (message.forTab != null && (!READER || message.forTab !== READER.tabId)) return;
@@ -307,6 +318,8 @@
       reply({ url: DOC_URL, title: READER?.title || pageTitle(), sections: READER ? READER.sections() : pageSections(), selection: currentSelection(), kind: pageKind() });
     } else if (message.type === "go-to") {
       reply({ found: goTo(message.quote), pdf: IS_PDF });
+    } else if (message.type === "show-chips") {
+      chips?.showChips();
     } else if (message.type === "repaint") {
       repaint().then((painted) => reply({ painted }));
       return true; // reply comes later

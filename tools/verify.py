@@ -56,7 +56,10 @@ def run_t1() -> dict[str, bool]:
         if line.startswith(("PASS  ", "FAIL  ")):
             results[line[6:]] = line.startswith("PASS")
     if proc.returncode and not results:
+        # The browser never started (most often: no Chrome at $CHROME). That says nothing about
+        # the features, so stop before writing features.json rather than mark them all failing.
         print(proc.stdout[-2000:], proc.stderr[-2000:], sep="\n", file=sys.stderr)
+        sys.exit("T1 did not run, so features.json was left as it was. Set CHROME to a Chrome that loads unpacked extensions (see CLAUDE.md).")
     print(f"T1: {sum(results.values())} of {len(results)} passed")
     return results
 

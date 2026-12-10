@@ -237,7 +237,12 @@ def main() -> None:
         page.evaluate("document.documentElement.classList.remove('dark')")
         ask("follow", "Mendel's concept of the laws of genetics", "out", f"{STATUS} === 'done'")
         page.locator(".pop button:text('Follow')").click()  # makes the trail: this page, then the source
-        TRAIL = "async at => { const k = 'trail:' + (await windowId); const t = (await chrome.storage.session.get(k))[k]; t.at = at; await chrome.storage.session.set({[k]: t}); }"
+        # Follow saves the trail a moment after the click, so wait for it before moving through it.
+        TRAIL = (
+            "async at => { const k = 'trail:' + (await windowId); let t;"
+            " for (let i = 0; i < 50 && !(t = (await chrome.storage.session.get(k))[k]); i++) await new Promise((r) => setTimeout(r, 100));"
+            " if (!t) throw new Error('Follow never saved a trail'); t.at = at; await chrome.storage.session.set({[k]: t}); }"
+        )
         for width in WIDTHS:
             for scheme in SCHEMES:
                 tag = f"{width}-{scheme}"
